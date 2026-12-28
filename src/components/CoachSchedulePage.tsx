@@ -24,13 +24,13 @@ function buildCoachReminderText(coachName: string, session: TrainingSchedule): s
   return [
     `Assalamu'alaikum / Selamat pagi/siang *${coachName}*,`,
     '',
-    `Mohon izin mengingatkan jadwal melatih rutin *SIBC Academy*:`,
+    `Mohon izin mengingatkan jadwal melatih rutin *SGBA (Semen Gresik Basketball Academy)*:`,
     `- Hari: *${session.hari}*`,
     `- Waktu: *${session.waktu_masuk} – ${session.waktu_pulang} WIB*`,
     `- Kelompok Umur: *${session.kelompok}*`,
     `- Lokasi: ${lokasi}`,
     '',
-    `Mohon konfirmasi kehadiran atau beritahu koordinator apabila berhalangan agar dapat disiapkan pengganti. Terima kasih atas dedikasi dan kerja samanya. Salam hangat, *SIBC Academy*.`,
+    `Mohon konfirmasi kehadiran atau beritahu koordinator apabila berhalangan agar dapat disiapkan pengganti. Terima kasih atas dedikasi dan kerja samanya. Salam hangat, *SGBA (Semen Gresik Basketball Academy)*.`,
   ].join('\n');
 }
 
@@ -126,7 +126,7 @@ export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
           <select
             value={selectedCoach}
             onChange={(e) => setSelectedCoach(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-[#EA580C]"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-[#C8232C]"
           >
             <option value="ALL">Semua Pelatih ({coachNames.length})</option>
             {coachNames.map((name) => (
@@ -151,9 +151,9 @@ export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
               className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col"
             >
               {/* Coach Card Header */}
-              <div className="bg-[#0F172A] px-5 py-4 text-white flex items-center justify-between gap-3">
+              <div className="bg-[#142157] px-5 py-4 text-white flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[#EA580C] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#C8232C] flex items-center justify-center shrink-0">
                     <UserCheck className="w-5 h-5 text-white" />
                   </div>
                   <div className="min-w-0">
@@ -167,7 +167,7 @@ export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
                     </p>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-[#FB923C] tabular-nums shrink-0 whitespace-nowrap">
+                <span className="text-xs font-bold text-[#FCA5A5] tabular-nums shrink-0 whitespace-nowrap">
                   {sessions.length} Sesi / Mgg
                 </span>
               </div>
@@ -191,13 +191,13 @@ export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-sm">
                             <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
-                              <Calendar className="w-3.5 h-3.5 text-[#EA580C]" />
+                              <Calendar className="w-3.5 h-3.5 text-[#C8232C]" />
                               {session.hari}
                             </span>
                             <span className="text-slate-300" aria-hidden="true">
                               ·
                             </span>
-                            <span className="font-bold text-[#EA580C]">
+                            <span className="font-bold text-[#C8232C]">
                               {session.kelompok}
                             </span>
                           </div>

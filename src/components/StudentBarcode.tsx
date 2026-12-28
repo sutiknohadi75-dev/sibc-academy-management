@@ -25,7 +25,7 @@ export const StudentBarcode: React.FC<StudentBarcodeProps> = ({
     try {
       JsBarcode(svgRef.current, value, {
         format: 'CODE128',
-        lineColor: '#0F172A',
+        lineColor: '#142157',
         background: 'transparent',
         width,
         height,

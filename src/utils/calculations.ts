@@ -1,6 +1,8 @@
 import type {
+  AgeGroup,
   Evaluation,
   EvaluationScores,
+  Gender,
   Quarter,
   Semester,
   SkillLevel,
@@ -12,6 +14,7 @@ import {
   CURRENT_YEAR,
   getActiveAcademicYearWib,
   getActiveQuarterWib,
+  getCurrentYearWib,
   getPreviousAcademicYear,
   NEXT_YEAR,
   WIB_TIMEZONE,
@@ -175,11 +178,11 @@ export function getLevelStyle(level: SkillLevel): {
       };
     case 'ADVANCE':
       return {
-        bar: 'bg-orange-600',
-        text: 'text-orange-800',
-        bg: 'bg-orange-50',
-        border: 'border-orange-200',
-        hex: '#EA580C',
+        bar: 'bg-[#C8232C]',
+        text: 'text-red-800',
+        bg: 'bg-red-50',
+        border: 'border-red-200',
+        hex: '#C8232C',
       };
     case 'EXPERT':
       return {
@@ -217,8 +220,32 @@ export function makeEvaluationKey(
   return `${nomorId}_${tahunAjaran}_${quarter}`;
 }
 
-export function computeAge(tahunKelahiran: number, referenceYear: number = CURRENT_YEAR): number {
-  return Math.max(4, referenceYear - tahunKelahiran);
+export function computeAge(
+  tahunKelahiran: number,
+  referenceYear: number = getCurrentYearWib()
+): number {
+  return Math.max(4, referenceYear - Number(tahunKelahiran));
+}
+
+/**
+ * Automatically computes Kelompok Usia (KU) from birth year and gender
+ * based on the live current year (Asia/Jakarta WIB).
+ */
+export function getAutoKU(
+  tahunKelahiran: number | string,
+  gender: Gender | string,
+  referenceYear: number = getCurrentYearWib()
+): AgeGroup {
+  const umur = referenceYear - Number(tahunKelahiran);
+  const gNorm = String(gender).trim().toLowerCase();
+  const isPutri = gNorm === 'putri' || gNorm === 'pi' || gNorm === 'p';
+  const suffix = isPutri ? 'PI' : 'PA';
+
+  if (umur <= 8) return `SIBA U8 ${suffix}` as AgeGroup;
+  if (umur <= 10) return `SIBA U10 ${suffix}` as AgeGroup;
+  if (umur <= 12) return `SIBA U12 ${suffix}` as AgeGroup;
+  if (umur <= 14) return `SIBA U14 ${suffix}` as AgeGroup;
+  return `SIBA U16 ${suffix}` as AgeGroup;
 }
 
 /** Extract numeric max age from KU string e.g. 'SIBA U14 PA' -> 14 */
@@ -290,7 +317,7 @@ export function calculateBMI(tinggiCm: number, beratKg: number): {
   return {
     value: bmi,
     label: 'Perlu Pengaturan Berat',
-    colorClass: 'text-orange-700',
+    colorClass: 'text-red-700',
     guidance:
       'Fokus pada porsi makanan padat gizi, perbanyak serat dari sayuran dan protein tanpa lemak, serta kurangi minuman manis dan gorengan. Kombinasikan latihan kardio dan agility rutin bersama tim untuk menjaga kelincahan di lapangan.',
   };

@@ -35,6 +35,7 @@ export interface AuthSession {
 export type Gender = 'Putra' | 'Putri';
 
 export type AgeGroup =
+  | 'SIBA U8 PA'
   | 'SIBA U8 PI'
   | 'SIBA U10 PA'
   | 'SIBA U10 PI'
@@ -46,6 +47,7 @@ export type AgeGroup =
   | 'SIBA U16 PI';
 
 export const AGE_GROUPS: AgeGroup[] = [
+  'SIBA U8 PA',
   'SIBA U8 PI',
   'SIBA U10 PA',
   'SIBA U10 PI',

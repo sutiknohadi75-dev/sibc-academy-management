@@ -271,12 +271,12 @@ export const TuitionImportModal: React.FC<TuitionImportModalProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Template_Iuran_SIBC_${getCurrentYearWib()}.csv`;
+      a.download = `Template_Iuran_SGBA_${getCurrentYearWib()}.csv`;
       a.click();
       URL.revokeObjectURL(url);
       onNotify('Template CSV Iuran Siswa berhasil diunduh.', 'success');
     } else {
-      XLSX.writeFile(wb, `Template_Iuran_SIBC_${getCurrentYearWib()}.xlsx`);
+      XLSX.writeFile(wb, `Template_Iuran_SGBA_${getCurrentYearWib()}.xlsx`);
       onNotify('Template Excel (.xlsx) Iuran Siswa berhasil diunduh.', 'success');
     }
   };
@@ -482,7 +482,7 @@ export const TuitionImportModal: React.FC<TuitionImportModalProps> = ({
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-orange-50 text-[#EA580C] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-red-50 text-[#C8232C] flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -524,9 +524,9 @@ export const TuitionImportModal: React.FC<TuitionImportModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleDownloadTemplate('xlsx')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-orange-50 border border-slate-200 hover:border-[#EA580C] text-xs font-semibold text-slate-800 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-[#C8232C] text-xs font-semibold text-slate-800 transition-colors whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5 text-[#EA580C]" />
+                <Download className="w-3.5 h-3.5 text-[#C8232C]" />
                 Download Template Excel
               </button>
               <button
@@ -570,11 +570,11 @@ export const TuitionImportModal: React.FC<TuitionImportModalProps> = ({
               }}
               className={`rounded-2xl border-2 border-dashed p-6 text-center cursor-pointer transition-colors ${
                 isDragging
-                  ? 'border-[#EA580C] bg-orange-50/70'
-                  : 'border-slate-300 hover:border-[#EA580C] bg-slate-50/60 hover:bg-orange-50/30'
+                  ? 'border-[#C8232C] bg-red-50/70'
+                  : 'border-slate-300 hover:border-[#C8232C] bg-slate-50/60 hover:bg-red-50/30'
               }`}
             >
-              <Upload className="w-7 h-7 text-[#EA580C] mx-auto mb-2" />
+              <Upload className="w-7 h-7 text-[#C8232C] mx-auto mb-2" />
               {fileName ? (
                 <div className="space-y-1">
                   <p className="text-sm font-bold text-slate-900">{fileName}</p>
@@ -730,7 +730,7 @@ export const TuitionImportModal: React.FC<TuitionImportModalProps> = ({
               type="button"
               onClick={() => void handleConfirm()}
               disabled={deduplicatedRecords.length === 0 || saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22] disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               {saving ? (
                 <>

@@ -108,12 +108,12 @@ function mapSupabaseMediaRow(row: SupabaseMediaRow): MediaItem {
 
   return {
     id: String(row.id),
-    judul: row.judul || 'Dokumentasi SIBC',
+    judul: row.judul || 'Dokumentasi SGBA',
     tipe,
     kelompok: row.kelompok || 'SIBA U14 PA',
     kategori_event,
     tanggal_upload: row.tanggal_upload || tanggalFallback,
-    uploader: row.uploader || 'Admin SIBC',
+    uploader: row.uploader || 'Admin SGBA',
     url,
     thumbnail_url:
       row.thumbnail_url || (tipe === 'Foto' ? url : undefined),

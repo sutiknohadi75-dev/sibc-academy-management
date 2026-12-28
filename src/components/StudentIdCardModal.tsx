@@ -1,36 +1,72 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Download, Printer, X } from 'lucide-react';
+import { Download, ImageDown, Printer, X } from 'lucide-react';
 import type { Student } from '../types';
+import {
+  downloadStudentBarcodeSvg,
+  downloadStudentIdCardPng,
+  printStudentIdCard,
+} from '../utils/idCardExport';
 import { AcademyLogo } from './AcademyLogo';
 import { StudentBarcode } from './StudentBarcode';
 
 interface StudentIdCardModalProps {
   student: Student | null;
   onClose: () => void;
+  onNotify?: (text: string, type: 'success' | 'error') => void;
 }
 
 export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
   student,
   onClose,
+  onNotify,
 }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const [exportingCard, setExportingCard] = useState(false);
+
+  // Scope Ctrl+P / browser print to ONLY this ID card while the modal is open
+  useEffect(() => {
+    if (!student) return;
+    document.body.classList.add('sibc-print-id-card-active');
+    return () => {
+      document.body.classList.remove('sibc-print-id-card-active');
+    };
+  }, [student]);
 
   if (!student) return null;
 
   const handleDownloadBarcodeSvg = () => {
-    if (!cardRef.current) return;
-    const svg = cardRef.current.querySelector('svg[aria-label^="Barcode ID"]');
-    if (!svg) return;
-    const serializer = new XMLSerializer();
-    const source = serializer.serializeToString(svg);
-    const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `barcode-${student.nomor_id}-${student.nama.replace(/\s+/g, '_')}.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const ok = downloadStudentBarcodeSvg(student, cardRef.current);
+    if (ok) {
+      onNotify?.(`Barcode SVG ${student.nama} berhasil diunduh.`, 'success');
+    } else {
+      onNotify?.('Gagal mengunduh Barcode SVG. Silakan coba lagi.', 'error');
+    }
+  };
+
+  const handleDownloadCardPng = async () => {
+    if (exportingCard) return;
+    setExportingCard(true);
+    try {
+      const ok = await downloadStudentIdCardPng(student, cardRef.current);
+      if (ok) {
+        onNotify?.(`Kartu anggota ${student.nama} (PNG) berhasil diunduh.`, 'success');
+      } else {
+        onNotify?.('Gagal membuat file gambar kartu. Silakan coba lagi.', 'error');
+      }
+    } finally {
+      setExportingCard(false);
+    }
+  };
+
+  const handlePrintCard = () => {
+    const result = printStudentIdCard(student, cardRef.current);
+    if (!result.ok) {
+      onNotify?.(
+        "Pop-up cetak diblokir oleh preview. Silakan klik tombol 'Unduh Kartu' atau buka aplikasi di tab baru.",
+        'error'
+      );
+    }
   };
 
   return (
@@ -65,35 +101,37 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
           {/* Official ID Card */}
           <div
             ref={cardRef}
-            className="rounded-2xl overflow-hidden bg-white border border-slate-200 shadow-sm"
+            className="sibc-id-card-printable rounded-2xl overflow-hidden bg-white border border-slate-200 shadow-sm"
           >
             {/* Card Header */}
-            <div className="bg-[#0F172A] px-5 py-4 text-white flex items-center justify-between">
+            <div className="bg-[#142157] px-5 py-4 text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <AcademyLogo size="sm" variant="shield" />
+                <div data-card-logo="true">
+                  <AcademyLogo size="sm" variant="shield" />
+                </div>
                 <div>
-                  <p className="text-xs font-extrabold tracking-wider text-white">
-                    SIBC ACADEMY
+                  <p className="text-sm font-extrabold tracking-wider text-white leading-tight">
+                    SGBA
                   </p>
-                  <p className="text-[10px] text-slate-300">
-                    Semen Indonesia Basketball Academy
+                  <p className="text-[10px] text-blue-200">
+                    Semen Gresik Basketball Academy
                   </p>
                 </div>
               </div>
-              <span className="font-mono text-sm font-bold text-[#FB923C] tabular-nums">
+              <span className="font-mono text-sm font-bold text-[#FCA5A5] tabular-nums">
                 #{student.nomor_punggung}
               </span>
             </div>
 
-            {/* Orange accent stripe */}
-            <div className="h-1 bg-[#EA580C]" />
+            {/* Crimson red accent stripe */}
+            <div className="h-1 bg-[#C8232C]" />
 
             {/* Card Body */}
             <div className="p-5 flex items-start justify-between gap-4">
               <div className="min-w-0 space-y-2.5">
                 <div>
                   <p className="text-[11px] font-medium text-slate-400">Nama Atlet</p>
-                  <p className="text-base font-bold text-slate-900 leading-snug break-words">
+                  <p className="text-base font-bold text-[#142157] leading-snug break-words">
                     {student.nama}
                   </p>
                 </div>
@@ -101,13 +139,13 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
                 <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                   <div>
                     <p className="text-[10px] text-slate-400">Nomor ID</p>
-                    <p className="font-mono font-semibold text-slate-900 tabular-nums">
+                    <p className="font-mono font-semibold text-[#142157] tabular-nums">
                       {student.nomor_id}
                     </p>
                   </div>
                   <div>
                     <p className="text-[10px] text-slate-400">Kelompok Umur</p>
-                    <p className="font-semibold text-[#EA580C]">{student.kelompok}</p>
+                    <p className="font-semibold text-[#C8232C]">{student.kelompok}</p>
                   </div>
                   <div>
                     <p className="text-[10px] text-slate-400">Kategori</p>
@@ -122,12 +160,15 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
                 </div>
               </div>
 
-              <div className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white">
+              <div
+                data-card-qr="true"
+                className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white"
+              >
                 <QRCodeSVG
-                  value={`SIBC:${student.nomor_id}|${student.nama}|${student.kelompok}`}
+                  value={`SGBA:${student.nomor_id}|${student.nama}|${student.kelompok}`}
                   size={74}
                   level="M"
-                  fgColor="#0F172A"
+                  fgColor="#142157"
                 />
               </div>
             </div>
@@ -144,19 +185,28 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-200 bg-white no-print">
+        <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-200 bg-white no-print">
           <button
             type="button"
             onClick={handleDownloadBarcodeSvg}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             Unduh Barcode SVG
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] transition-colors whitespace-nowrap"
+            onClick={handleDownloadCardPng}
+            disabled={exportingCard}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-[#142157] hover:bg-[#1E327D] disabled:opacity-60 transition-colors whitespace-nowrap"
+          >
+            <ImageDown className="w-3.5 h-3.5 text-[#FCA5A5]" />
+            {exportingCard ? 'Menyiapkan...' : 'Unduh Kartu'}
+          </button>
+          <button
+            type="button"
+            onClick={handlePrintCard}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22] transition-colors whitespace-nowrap"
           >
             <Printer className="w-3.5 h-3.5" />
             Cetak Kartu

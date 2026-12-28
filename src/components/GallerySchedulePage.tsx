@@ -66,7 +66,7 @@ interface GallerySchedulePageProps {
 function getEventBadgeStyle(category: EventCategory): string {
   switch (category) {
     case 'Turnamen':
-      return 'bg-[#EA580C] text-white';
+      return 'bg-[#C8232C] text-white';
     case 'Sparring':
       return 'bg-sky-600 text-white';
     case 'Event':
@@ -303,7 +303,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
         kelompok: mKu,
         kategori_event: mEvent,
         tanggal_upload: mTanggal || getTodayWibIsoDate(),
-        uploader: role === 'Admin' ? 'Admin SIBC' : coachName || 'Coach SIBC',
+        uploader: role === 'Admin' ? 'Admin SGBA' : coachName || 'Coach SGBA',
         url: finalUrl,
         thumbnail_url: mTipe === 'Foto' ? finalUrl : undefined,
         durasi: mTipe === 'Video' ? mDurasi.trim() || undefined : undefined,
@@ -413,9 +413,9 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Trophy className="w-3.5 h-3.5 text-[#EA580C]" />
+              <Trophy className="w-3.5 h-3.5 text-[#C8232C]" />
               Galeri Event
-              <span className="ml-0.5 px-1.5 py-0.5 rounded bg-orange-50 text-[#EA580C] text-[10px] font-bold tabular-nums">
+              <span className="ml-0.5 px-1.5 py-0.5 rounded bg-red-50 text-[#C8232C] text-[10px] font-bold tabular-nums">
                 {allEventMedia.length}
               </span>
             </button>
@@ -438,7 +438,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => openUploadModal('event')}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-xs font-semibold transition-colors whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 Upload Event Baru
@@ -447,7 +447,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => openUploadModal('general')}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-xs font-semibold transition-colors whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 Upload Media
@@ -456,7 +456,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => setSchedOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-xs font-semibold transition-colors whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Tambah Jadwal
@@ -470,7 +470,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
             <select
               value={kuFilter}
               onChange={(e) => setKuFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+              className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
             >
               <option value="ALL">Semua KU</option>
               {AGE_GROUPS.map((ku) => (
@@ -483,7 +483,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+              className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
             >
               <option value="ALL">Semua Tipe (Foto/Video)</option>
               <option value="Foto">Foto</option>
@@ -493,7 +493,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
             <select
               value={eventFilter}
               onChange={(e) => setEventFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+              className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
             >
               <option value="ALL">Semua Kategori Event</option>
               {EVENT_CATEGORIES.map((c) => (
@@ -512,9 +512,9 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
               <p>
                 <strong className="text-slate-900">Galeri Event</strong> khusus mendokumentasikan{' '}
                 <strong>Turnamen</strong>, <strong>Kejurkab</strong>, <strong>SIBA Cup</strong>,{' '}
-                <strong>Sparring</strong>, dan <strong>Event</strong> resmi yang diikuti atlet SIBC Academy.
+                <strong>Sparring</strong>, dan <strong>Event</strong> resmi yang diikuti atlet SGBA (Semen Gresik Basketball Academy).
               </p>
-              <span className="font-semibold text-[#EA580C] tabular-nums whitespace-nowrap">
+              <span className="font-semibold text-[#C8232C] tabular-nums whitespace-nowrap">
                 {filteredEventMedia.length} Dokumentasi Event
               </span>
             </div>
@@ -522,7 +522,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
               <select
                 value={evCategoryFilter}
                 onChange={(e) => setEvCategoryFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
               >
                 <option value="ALL">Semua Kategori Event (Turnamen / Sparring / Event)</option>
                 {PARTICIPATION_EVENT_CATEGORIES.map((c) => (
@@ -535,7 +535,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
               <select
                 value={evKuFilter}
                 onChange={(e) => setEvKuFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
               >
                 <option value="ALL">Semua KU Berpartisipasi</option>
                 {AGE_GROUPS.map((ku) => (
@@ -548,7 +548,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
               <select
                 value={evTypeFilter}
                 onChange={(e) => setEvTypeFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
               >
                 <option value="ALL">Semua Tipe (Foto/Video)</option>
                 <option value="Foto">Foto</option>
@@ -586,7 +586,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                     </button>
                     {item.durasi && (
                       <span className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/80 text-white font-mono text-[10px] font-semibold">
-                        <Film className="w-3 h-3 text-[#FB923C]" />
+                        <Film className="w-3 h-3 text-[#FCA5A5]" />
                         {item.durasi}
                       </span>
                     )}
@@ -648,7 +648,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => openUploadModal('event')}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-xs font-semibold transition-colors"
               >
                 <Upload className="w-3.5 h-3.5" />
                 Upload Event Baru
@@ -660,7 +660,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
             {filteredEventMedia.map((item) => (
               <div
                 key={item.id}
-                className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col hover:border-[#EA580C]/70 transition-colors"
+                className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col hover:border-[#C8232C]/70 transition-colors"
               >
                 {item.tipe === 'Video' ? (
                   <div className="relative aspect-4/3 bg-slate-950 overflow-hidden w-full">
@@ -741,7 +741,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
 
                   <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs text-slate-600">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <Calendar className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                      <Calendar className="w-3.5 h-3.5 text-[#C8232C] shrink-0" />
                       <span className="truncate">
                         {formatIndonesianDate(item.tanggal_upload)}
                       </span>
@@ -765,9 +765,9 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                 key={day}
                 className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col"
               >
-                <div className="px-5 py-3.5 bg-[#0F172A] text-white flex items-center justify-between">
+                <div className="px-5 py-3.5 bg-[#142157] text-white flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-[#FB923C]" />
+                    <Calendar className="w-4 h-4 text-[#FCA5A5]" />
                     <h3 className="text-sm font-bold">{day}</h3>
                   </div>
                   <span className="text-[11px] text-slate-300 tabular-nums">
@@ -790,7 +790,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                             {s.kelompok}
                           </p>
                           <p className="text-xs text-slate-600 flex items-center gap-1.5 font-mono tabular-nums">
-                            <Clock className="w-3.5 h-3.5 text-[#EA580C]" />
+                            <Clock className="w-3.5 h-3.5 text-[#C8232C]" />
                             {s.waktu_masuk} – {s.waktu_pulang} WIB
                           </p>
                           <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
@@ -867,7 +867,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                 </p>
               </div>
               {lightbox.tipe === 'Video' && (
-                <span className="text-xs font-semibold text-[#EA580C] whitespace-nowrap">
+                <span className="text-xs font-semibold text-[#C8232C] whitespace-nowrap">
                   Pemutar Video {lightbox.durasi ? `(${lightbox.durasi})` : ''}
                 </span>
               )}
@@ -906,7 +906,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
             >
               {/* Storage Mode Notice */}
               <div className="flex items-start gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600">
-                <CloudUpload className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
+                <CloudUpload className="w-4 h-4 text-[#C8232C] shrink-0 mt-0.5" />
                 <div>
                   {isSupabaseConfigured ? (
                     <p>
@@ -959,7 +959,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                       ? `Contoh: SIBA Cup ${CURRENT_YEAR} — Final U14 Putra`
                       : 'Contoh: Scrimmage Jumat SIBA U14'
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                   required
                 />
               </div>
@@ -972,7 +972,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   <select
                     value={mEvent}
                     onChange={(e) => setMEvent(e.target.value as EventCategory)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
                   >
                     {availableUploadCategories.map((c) => (
                       <option key={c} value={c}>
@@ -988,7 +988,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   <select
                     value={mKu}
                     onChange={(e) => setMKu(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
                   >
                     {AGE_GROUPS.map((ku) => (
                       <option key={ku} value={ku}>
@@ -1007,7 +1007,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   <select
                     value={mTipe}
                     onChange={(e) => handleMediaTypeChange(e.target.value as MediaType)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
                   >
                     <option value="Foto">Foto</option>
                     <option value="Video">Video</option>
@@ -1021,7 +1021,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                     type="date"
                     value={mTanggal}
                     onChange={(e) => setMTanggal(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -1031,7 +1031,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                 <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
                   <div>
                     <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
-                      <Link2 className="w-3.5 h-3.5 text-[#EA580C]" />
+                      <Link2 className="w-3.5 h-3.5 text-[#C8232C]" />
                       Link Video (YouTube / Google Drive / URL .mp4) — Opsional
                     </label>
                     <input
@@ -1042,7 +1042,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                         setMUploadError('');
                       }}
                       placeholder="https://youtu.be/... atau https://.../video.mp4"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-[#EA580C]"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-[#C8232C]"
                     />
                     <p className="text-[11px] text-slate-500 mt-1">
                       Direkomendasikan untuk video berukuran besar (&gt; 3 MB) agar tidak membebani penyimpanan lokal.
@@ -1057,7 +1057,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                       value={mDurasi}
                       onChange={(e) => setMDurasi(e.target.value)}
                       placeholder="04:15"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-mono focus:outline-none focus:border-[#EA580C]"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-mono focus:outline-none focus:border-[#C8232C]"
                     />
                   </div>
                 </div>
@@ -1114,7 +1114,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                 <button
                   type="submit"
                   disabled={mUploading}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22] disabled:opacity-60"
                 >
                   {mUploading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   {mUploading
@@ -1160,7 +1160,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   <select
                     value={sHari}
                     onChange={(e) => setSHari(e.target.value as DayOfWeek)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
                   >
                     {DAYS_OF_WEEK.map((d) => (
                       <option key={d} value={d}>
@@ -1176,7 +1176,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   <select
                     value={sKu}
                     onChange={(e) => setSKu(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
                   >
                     {AGE_GROUPS.map((ku) => (
                       <option key={ku} value={ku}>
@@ -1195,7 +1195,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                     type="time"
                     value={sMasuk}
                     onChange={(e) => setSMasuk(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -1207,7 +1207,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                     type="time"
                     value={sPulang}
                     onChange={(e) => setSPulang(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -1221,7 +1221,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                     max={10}
                     value={sCoach}
                     onChange={(e) => setSCoach(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -1234,7 +1234,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   type="text"
                   value={sLokasi}
                   onChange={(e) => setSLokasi(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -1247,7 +1247,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C]"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22]"
                 >
                   Simpan Jadwal
                 </button>

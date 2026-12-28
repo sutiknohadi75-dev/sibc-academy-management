@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  RefreshCw,
   ScanBarcode,
   Search,
   Trash2,
@@ -29,11 +30,13 @@ import type {
 import { AGE_GROUPS } from '../types';
 import {
   computeAge,
+  getAutoKU,
   getNextAgeGroup,
   getStudentInitials,
   isReadyForPromotion,
   NEXT_YEAR,
 } from '../utils/calculations';
+import { getCurrentYearWib } from '../utils/wibTime';
 import { StudentBarcode } from './StudentBarcode';
 import { StudentIdCardModal } from './StudentIdCardModal';
 
@@ -47,21 +50,26 @@ interface DatabasePageProps {
   onDeleteStudent: (id: string) => void;
   onSaveStudentPhoto: (nomorId: string, photoDataUrl: string | null) => void;
   onImportStudents: (imported: Student[]) => void;
+  onSyncAutoKu: () => void;
   onNavigate: (intent: NavigationIntent) => void;
   onNotify: (text: string, type: 'success' | 'error') => void;
 }
 
-const EMPTY_FORM = {
-  nomor_id: '',
-  nomor_punggung: '',
-  nama: '',
-  tahun_kelahiran: 2012,
-  gender: 'Putra' as Gender,
-  kelompok: 'SIBA U12 PA',
-  kelompok_awal: 'SIBA U12 PA',
-  status_aktif: 'Aktif' as StudentStatus,
-  catatan_data: '',
-};
+function createEmptyForm() {
+  const defaultBirthYear = getCurrentYearWib() - 12;
+  const autoKu = getAutoKU(defaultBirthYear, 'Putra');
+  return {
+    nomor_id: '',
+    nomor_punggung: '',
+    nama: '',
+    tahun_kelahiran: defaultBirthYear,
+    gender: 'Putra' as Gender,
+    kelompok: autoKu as string,
+    kelompok_awal: autoKu as string,
+    status_aktif: 'Aktif' as StudentStatus,
+    catatan_data: '',
+  };
+}
 
 export const DatabasePage: React.FC<DatabasePageProps> = ({
   students,
@@ -73,6 +81,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
   onDeleteStudent,
   onSaveStudentPhoto,
   onImportStudents,
+  onSyncAutoKu,
   onNavigate,
   onNotify,
 }) => {
@@ -85,16 +94,18 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(() => createEmptyForm());
   const [formPhoto, setFormPhoto] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
 
   const [barcodeStudent, setBarcodeStudent] = useState<Student | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const isAdmin = role === 'Admin' || role === 'Coach';
+  const currentYear = getCurrentYearWib();
 
   // Map student nomor_id -> which core doc types exist
   const docStatusMap = useMemo(() => {
@@ -135,16 +146,30 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
     [students]
   );
 
+  // Preview of students whose KU differs from live real-time getAutoKU(tahun_kelahiran, gender)
+  const autoKuDiffs = useMemo(() => {
+    return students
+      .filter((s) => s.tahun_kelahiran > 1990)
+      .map((s) => {
+        const expectedAge = computeAge(s.tahun_kelahiran, currentYear);
+        const expectedKu = getAutoKU(s.tahun_kelahiran, s.gender, currentYear);
+        return { student: s, expectedAge, expectedKu };
+      })
+      .filter((item) => item.student.kelompok !== item.expectedKu);
+  }, [students, currentYear]);
+
   const openAddModal = () => {
     if (!isAdmin) {
       onNotify('Beralih ke mode Admin di sidebar untuk menambah siswa.', 'error');
       return;
     }
     const nextNum = String(students.length + 1).padStart(4, '0');
+    const empty = createEmptyForm();
+    const yearPrefix = String(empty.tahun_kelahiran).slice(-2);
     setEditingStudent(null);
     setForm({
-      ...EMPTY_FORM,
-      nomor_id: `12${nextNum}01`,
+      ...empty,
+      nomor_id: `${yearPrefix}${nextNum}01`,
       nomor_punggung: nextNum,
     });
     setFormPhoto(null);
@@ -263,7 +288,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Students_Master');
-    XLSX.writeFile(wb, `SIBC_Academy_Students.${format}`);
+    XLSX.writeFile(wb, `SGBA_Students.${format}`);
     onNotify(`Berhasil mengekspor ${rows.length} siswa ke format .${format}.`, 'success');
   };
 
@@ -293,7 +318,9 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
         const nomorId = String(row.nomor_id ?? row.NOMOR_ID ?? '').trim().padStart(8, '0');
         const nama = String(row.nama ?? row.NAMA ?? '').trim();
         if (!nomorId || nomorId === '00000000' || !nama) return;
-        const tahun = Number(row.tahun_kelahiran ?? row.TAHUN_KELAHIRAN ?? 2012) || 2012;
+        const tahun =
+          Number(row.tahun_kelahiran ?? row.TAHUN_KELAHIRAN ?? currentYear - 12) ||
+          currentYear - 12;
         const genderRaw = String(row.gender ?? row.GENDER ?? 'Putra').trim().toLowerCase();
         const gender: Gender =
           genderRaw.includes('putri') || genderRaw === 'pi' || genderRaw === 'p'
@@ -303,17 +330,18 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
         const status: StudentStatus = statusRaw.includes('draft')
           ? 'Draft/Placeholder'
           : 'Aktif';
-        const kelompok = String(row.kelompok ?? 'SIBA U12 PA').trim();
+        const rawKelompok = String(row.kelompok ?? row.KELOMPOK ?? '').trim();
+        const kelompok = rawKelompok || getAutoKU(tahun, gender, currentYear);
         parsed.push({
           id: `stu-${nomorId}`,
           nomor_id: nomorId,
           nomor_punggung: String(row.nomor_punggung ?? '0000').trim().padStart(4, '0'),
           nama,
           tahun_kelahiran: tahun,
-          umur: Number(row.umur) || computeAge(tahun),
+          umur: computeAge(tahun, currentYear),
           gender,
           kelompok,
-          kelompok_awal: String(row.kelompok_awal ?? kelompok).trim(),
+          kelompok_awal: String(row.kelompok_awal ?? kelompok).trim() || kelompok,
           status_aktif: status,
           catatan_data: String(row.catatan_data ?? '').trim(),
         });
@@ -417,10 +445,34 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => {
+                if (!isAdmin) {
+                  onNotify('Aktifkan mode Admin/Coach untuk menyinkronkan KU otomatis.', 'error');
+                  return;
+                }
+                setSyncModalOpen(true);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors ${
+                isAdmin
+                  ? 'border-slate-200 bg-white hover:bg-red-50 hover:border-[#C8232C] text-slate-700'
+                  : 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
+              }`}
+              title={`Sinkronkan seluruh KU siswa berdasarkan usia tahun ${currentYear}`}
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-[#C8232C]" />
+              Sinkronkan KU Otomatis
+              {autoKuDiffs.length > 0 && (
+                <span className="font-mono text-[10px] font-bold text-[#C8232C]">
+                  ({autoKuDiffs.length})
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={openAddModal}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
                 isAdmin
-                  ? 'bg-[#EA580C] hover:bg-[#C2410C] text-white'
+                  ? 'bg-[#C8232C] hover:bg-[#A31B22] text-white'
                   : 'bg-slate-200 text-slate-500 cursor-not-allowed'
               }`}
               title={isAdmin ? 'Tambah siswa baru' : 'Khusus Admin'}
@@ -440,14 +492,14 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama, Nomor ID 8 digit, atau no. punggung..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
             />
           </div>
 
           <select
             value={kuFilter}
             onChange={(e) => setKuFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
           >
             <option value="ALL">Semua KU</option>
             {AGE_GROUPS.map((ku) => (
@@ -460,7 +512,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
           <select
             value={genderFilter}
             onChange={(e) => setGenderFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
           >
             <option value="ALL">Semua Gender</option>
             <option value="Putra">Putra</option>
@@ -470,7 +522,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
           >
             <option value="ALL">Semua Status</option>
             <option value="Aktif">Aktif</option>
@@ -549,7 +601,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                                 className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
                               />
                             ) : (
-                              <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0F172A] to-[#EA580C] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+                              <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[#142157] to-[#C8232C] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
                                 {getStudentInitials(stu.nama)}
                               </span>
                             )}
@@ -636,7 +688,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                             <button
                               type="button"
                               onClick={() => setBarcodeStudent(stu)}
-                              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#EA580C] transition-colors"
+                              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#C8232C] transition-colors"
                               title="Lihat Barcode & Kartu Siswa"
                             >
                               <ScanBarcode className="w-4 h-4" />
@@ -649,7 +701,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                                   studentNomorId: stu.nomor_id,
                                 })
                               }
-                              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#EA580C] transition-colors"
+                              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#C8232C] transition-colors"
                               title="Buka Raport A4"
                             >
                               <FileSpreadsheet className="w-4 h-4" />
@@ -662,7 +714,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                                   studentNomorId: stu.nomor_id,
                                 })
                               }
-                              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#EA580C] transition-colors"
+                              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#C8232C] transition-colors"
                               title="Buka Arsip Dokumen"
                             >
                               <FileArchive className="w-4 h-4" />
@@ -704,12 +756,12 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
             <div
               key={stu.id}
               onClick={() => setBarcodeStudent(stu)}
-              className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col justify-between gap-3 cursor-pointer hover:border-[#EA580C] transition-colors print-break-avoid print:shadow-none print:rounded-lg"
+              className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col justify-between gap-3 cursor-pointer hover:border-[#C8232C] transition-colors print-break-avoid print:shadow-none print:rounded-lg"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-[10px] font-bold tracking-wider text-[#EA580C]">
-                    SIBC ACADEMY · {stu.kelompok}
+                  <p className="text-[10px] font-bold tracking-wider text-[#C8232C]">
+                    SGBA · {stu.kelompok}
                   </p>
                   <p className="text-sm font-bold text-slate-900 truncate mt-0.5">
                     {stu.nama}
@@ -734,6 +786,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
       <StudentIdCardModal
         student={barcodeStudent}
         onClose={() => setBarcodeStudent(null)}
+        onNotify={onNotify}
       />
 
       {/* Add / Edit Student Modal */}
@@ -774,7 +827,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                     className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-sm shrink-0"
                   />
                 ) : (
-                  <span className="w-14 h-14 rounded-full bg-gradient-to-br from-[#0F172A] to-[#EA580C] text-white text-base font-extrabold inline-flex items-center justify-center shadow-sm shrink-0">
+                  <span className="w-14 h-14 rounded-full bg-gradient-to-br from-[#142157] to-[#C8232C] text-white text-base font-extrabold inline-flex items-center justify-center shadow-sm shrink-0">
                     {getStudentInitials(form.nama || 'SB')}
                   </span>
                 )}
@@ -796,9 +849,9 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                     <button
                       type="button"
                       onClick={() => photoInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#EA580C] text-[11px] font-semibold text-slate-700 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-[#C8232C] text-[11px] font-semibold text-slate-700 transition-colors"
                     >
-                      <Camera className="w-3.5 h-3.5 text-[#EA580C]" />
+                      <Camera className="w-3.5 h-3.5 text-[#C8232C]" />
                       {formPhoto ? 'Ganti Foto' : 'Unggah Foto'}
                     </button>
                     {formPhoto && (
@@ -824,7 +877,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                     maxLength={8}
                     value={form.nomor_id}
                     onChange={(e) => setForm({ ...form, nomor_id: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -837,7 +890,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                     maxLength={4}
                     value={form.nomor_punggung}
                     onChange={(e) => setForm({ ...form, nomor_punggung: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -851,7 +904,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                   type="text"
                   value={form.nama}
                   onChange={(e) => setForm({ ...form, nama: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                   required
                 />
               </div>
@@ -859,18 +912,27 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Tahun Kelahiran / Umur ({computeAge(Number(form.tahun_kelahiran))} th){' '}
+                    Tahun Kelahiran / Umur ({computeAge(Number(form.tahun_kelahiran), currentYear)} th){' '}
                     <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="number"
-                    min={2005}
-                    max={2020}
+                    min={2000}
+                    max={currentYear - 4}
                     value={form.tahun_kelahiran}
-                    onChange={(e) =>
-                      setForm({ ...form, tahun_kelahiran: Number(e.target.value) })
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#EA580C]"
+                    onChange={(e) => {
+                      const nextYear = Number(e.target.value);
+                      const autoKu =
+                        nextYear >= 1995 && nextYear <= currentYear
+                          ? getAutoKU(nextYear, form.gender, currentYear)
+                          : form.kelompok;
+                      setForm({
+                        ...form,
+                        tahun_kelahiran: nextYear,
+                        kelompok: autoKu,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -880,10 +942,20 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                   </label>
                   <select
                     value={form.gender}
-                    onChange={(e) =>
-                      setForm({ ...form, gender: e.target.value as Gender })
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+                    onChange={(e) => {
+                      const nextGender = e.target.value as Gender;
+                      const autoKu = getAutoKU(
+                        Number(form.tahun_kelahiran),
+                        nextGender,
+                        currentYear
+                      );
+                      setForm({
+                        ...form,
+                        gender: nextGender,
+                        kelompok: autoKu,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
                   >
                     <option value="Putra">Putra</option>
                     <option value="Putri">Putri</option>
@@ -891,39 +963,89 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Kelompok Umur (KU)
-                  </label>
-                  <select
-                    value={form.kelompok}
-                    onChange={(e) => setForm({ ...form, kelompok: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
-                  >
-                    {AGE_GROUPS.map((ku) => (
-                      <option key={ku} value={ku}>
-                        {ku}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Status
-                  </label>
-                  <select
-                    value={form.status_aktif}
-                    onChange={(e) =>
-                      setForm({ ...form, status_aktif: e.target.value as StudentStatus })
-                    }
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
-                  >
-                    <option value="Aktif">Aktif</option>
-                    <option value="Draft/Placeholder">Draft/Placeholder</option>
-                  </select>
-                </div>
-              </div>
+              {(() => {
+                const liveAge = computeAge(Number(form.tahun_kelahiran), currentYear);
+                const recommendedKu = getAutoKU(
+                  Number(form.tahun_kelahiran),
+                  form.gender,
+                  currentYear
+                );
+                const isManualOverride = form.kelompok !== recommendedKu;
+                return (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Kelompok Umur (KU)
+                        </label>
+                        <select
+                          value={form.kelompok}
+                          onChange={(e) =>
+                            setForm({ ...form, kelompok: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
+                        >
+                          {AGE_GROUPS.map((ku) => (
+                            <option key={ku} value={ku}>
+                              {ku}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Status
+                        </label>
+                        <select
+                          value={form.status_aktif}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              status_aktif: e.target.value as StudentStatus,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
+                        >
+                          <option value="Aktif">Aktif</option>
+                          <option value="Draft/Placeholder">Draft/Placeholder</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600">
+                      <span>
+                        Usia tahun <strong className="text-slate-900">{currentYear}</strong>:{' '}
+                        <strong className="text-slate-900">{liveAge} tahun</strong> →{' '}
+                        {isManualOverride ? (
+                          <>
+                            Rekomendasi otomatis{' '}
+                            <strong className="text-slate-800">{recommendedKu}</strong>{' '}
+                            <span className="text-[#C8232C] font-semibold">
+                              (Diubah manual ke {form.kelompok})
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            Otomatis masuk{' '}
+                            <strong className="text-[#C8232C]">{recommendedKu}</strong>
+                          </>
+                        )}
+                      </span>
+                      {isManualOverride && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm({ ...form, kelompok: recommendedKu })
+                          }
+                          className="font-semibold text-[#C8232C] hover:underline whitespace-nowrap"
+                        >
+                          Gunakan Otomatis
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="pt-2 border-t border-slate-100 space-y-3">
                 <p className="text-xs font-semibold text-red-600">
@@ -939,7 +1061,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C]"
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22]"
                   >
                     {editingStudent ? 'Simpan Perubahan' : 'Simpan Siswa'}
                   </button>
@@ -986,6 +1108,123 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
               >
                 Hapus
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Auto-KU Sync Confirmation Modal */}
+      {syncModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+          onClick={() => setSyncModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Sinkronkan Kelompok Usia (KU) Otomatis — Tahun {currentYear}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Menyesuaikan KU seluruh siswa berdasarkan tahun kelahiran & gender sesuai tahun berjalan
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto flex-1 space-y-3">
+              {autoKuDiffs.length === 0 ? (
+                <div className="py-8 text-center space-y-1">
+                  <p className="text-sm font-bold text-emerald-700">
+                    Seluruh KU siswa sudah sesuai dengan usia tahun {currentYear}.
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Tidak ada perubahan kelompok umur yang diperlukan saat ini.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-600">
+                    Ditemukan <strong className="text-slate-900">{autoKuDiffs.length} siswa</strong>{' '}
+                    yang kelompok umurnya akan disesuaikan untuk tahun{' '}
+                    <strong className="text-slate-900">{currentYear}</strong>:
+                  </p>
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="max-h-64 overflow-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
+                          <tr>
+                            <th className="py-2.5 px-3">SISWA</th>
+                            <th className="py-2.5 px-3">LAHIR / USIA</th>
+                            <th className="py-2.5 px-3">KU SAAT INI</th>
+                            <th className="py-2.5 px-3">KU OTOMATIS ({currentYear})</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {autoKuDiffs.map(({ student, expectedAge, expectedKu }) => (
+                            <tr key={student.id}>
+                              <td className="py-2 px-3">
+                                <p className="font-semibold text-slate-900">
+                                  {student.nama}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-500">
+                                  #{student.nomor_punggung} · {student.gender}
+                                </p>
+                              </td>
+                              <td className="py-2 px-3 font-mono text-slate-700 whitespace-nowrap">
+                                {student.tahun_kelahiran} ({expectedAge} th)
+                              </td>
+                              <td className="py-2 px-3 text-slate-500 whitespace-nowrap">
+                                {student.kelompok}
+                              </td>
+                              <td className="py-2 px-3 font-bold text-[#C8232C] whitespace-nowrap">
+                                {expectedKu}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-slate-200 bg-slate-50/70 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200/70"
+              >
+                Tutup
+              </button>
+              {autoKuDiffs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const count = autoKuDiffs.length;
+                    onSyncAutoKu();
+                    setSyncModalOpen(false);
+                    onNotify(
+                      `Berhasil menyinkronkan KU otomatis untuk ${count} siswa sesuai tahun ${currentYear}.`,
+                      'success'
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22]"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Terapkan Sinkronisasi ({autoKuDiffs.length} Siswa)
+                </button>
+              )}
             </div>
           </div>
         </div>

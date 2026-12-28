@@ -35,7 +35,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 type="button"
                 onClick={() => onSelect(item.id)}
                 className={`flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-medium transition-colors min-h-[44px] ${
-                  active ? 'text-[#EA580C] font-semibold' : 'text-slate-500 hover:text-slate-900'
+                  active ? 'text-[#C8232C] font-semibold' : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <Icon className="w-4 h-4 mb-0.5" />
@@ -46,7 +46,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <button
             type="button"
             onClick={onOpenLogin}
-            className="flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-semibold text-[#EA580C] hover:bg-orange-50 transition-colors min-h-[44px]"
+            className="flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-semibold text-[#C8232C] hover:bg-red-50 transition-colors min-h-[44px]"
           >
             <ScanBarcode className="w-4 h-4 mb-0.5" />
             <span>Masuk</span>
@@ -66,13 +66,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       aria-label="Navigasi Bawah"
       className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1.5 py-1.5 no-print"
     >
-      <div
-        className={
-          role === 'Coach'
-            ? 'grid grid-cols-5 gap-1'
-            : 'flex items-center gap-1 overflow-x-auto'
-        }
-      >
+      <div className="flex items-center gap-1 overflow-x-auto">
         {visibleItems.map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;
@@ -82,7 +76,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               type="button"
               onClick={() => onSelect(item.id)}
               className={`flex-1 min-w-[58px] flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10px] font-medium transition-colors min-h-[44px] shrink-0 ${
-                active ? 'text-[#EA580C] font-semibold bg-orange-50/70' : 'text-slate-500 hover:text-slate-900'
+                active ? 'text-[#C8232C] font-semibold bg-red-50/70' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
               <Icon className="w-4 h-4 mb-0.5" />

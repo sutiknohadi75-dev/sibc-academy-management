@@ -74,11 +74,11 @@ function buildPoliteWhatsAppMessage(params: {
     return [
       `Assalamu'alaikum / Selamat pagi/siang Bapak/Ibu Orang Tua/Wali dari *${student.nama}* (${student.kelompok}),`,
       '',
-      `Semoga Bapak/Ibu sekeluarga selalu dalam keadaan sehat. Mohon izin mengingatkan dengan hormat terkait administrasi iuran bulanan *SIBC Academy* periode *${bulanNama} ${tahun}* sebesar *${formatRupiah(monthlyFee)}*.`,
+      `Semoga Bapak/Ibu sekeluarga selalu dalam keadaan sehat. Mohon izin mengingatkan dengan hormat terkait administrasi iuran bulanan *SGBA (Semen Gresik Basketball Academy)* periode *${bulanNama} ${tahun}* sebesar *${formatRupiah(monthlyFee)}*.`,
       '',
       `Apabila Bapak/Ibu sudah melakukan pembayaran, mohon abaikan pesan ini dan berkenan mengirimkan bukti transfer agar dapat kami catat.`,
       '',
-      `Terima kasih banyak atas perhatian, dukungan, dan kerja sama Bapak/Ibu selama ini. Salam hangat, *Admin SIBC Academy*.`,
+      `Terima kasih banyak atas perhatian, dukungan, dan kerja sama Bapak/Ibu selama ini. Salam hangat, *Admin SGBA (Semen Gresik Basketball Academy)*.`,
     ].join('\n');
   }
 
@@ -92,7 +92,7 @@ function buildPoliteWhatsAppMessage(params: {
   const lines = [
     `Assalamu'alaikum / Selamat pagi/siang Bapak/Ibu Orang Tua/Wali dari *${student.nama}* (${student.kelompok}),`,
     '',
-    `Semoga Bapak/Ibu sekeluarga selalu dalam keadaan sehat. Mohon izin menginformasikan dengan hormat rincian administrasi iuran *SIBC Academy* yang belum tercatat pada sistem kami:`,
+    `Semoga Bapak/Ibu sekeluarga selalu dalam keadaan sehat. Mohon izin menginformasikan dengan hormat rincian administrasi iuran *SGBA (Semen Gresik Basketball Academy)* yang belum tercatat pada sistem kami:`,
     `- Bulan sebelumnya: *${daftarBulanTunggakan}*`,
   ];
 
@@ -105,7 +105,7 @@ function buildPoliteWhatsAppMessage(params: {
     '',
     `Apabila terdapat kekeliruan pencatatan atau Bapak/Ibu sudah melakukan pembayaran sebelumnya, mohon berkenan mengonfirmasi kepada kami beserta bukti pembayarannya.`,
     '',
-    `Terima kasih banyak atas pengertian dan kerja sama Bapak/Ibu. Salam hangat, *Admin SIBC Academy*.`
+    `Terima kasih banyak atas pengertian dan kerja sama Bapak/Ibu. Salam hangat, *Admin SGBA (Semen Gresik Basketball Academy)*.`
   );
 
   return lines.join('\n');
@@ -356,9 +356,9 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
             <button
               type="button"
               onClick={() => setImportModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap h-[38px]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#142157] hover:bg-slate-800 text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap h-[38px]"
             >
-              <Upload className="w-3.5 h-3.5 text-[#FB923C]" />
+              <Upload className="w-3.5 h-3.5 text-[#FCA5A5]" />
               Import Data Iuran
             </button>
           )}
@@ -369,7 +369,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(Number(e.target.value))}
-              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#EA580C]"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8232C]"
             >
               {MONTH_NAMES.map((name, idx) => (
                 <option key={name} value={idx + 1}>
@@ -385,7 +385,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
             <select
               value={selectedYear}
               onChange={(e) => setSelectedYear(Number(e.target.value))}
-              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 font-mono focus:outline-none focus:border-[#EA580C]"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 font-mono focus:outline-none focus:border-[#C8232C]"
             >
               {PAYMENT_YEARS.map((y) => (
                 <option key={y} value={y}>
@@ -402,7 +402,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Total Terkumpul</span>
-            <Wallet className="w-5 h-5 text-[#EA580C]" />
+            <Wallet className="w-5 h-5 text-[#C8232C]" />
           </div>
           <div>
             <p className="text-2xl font-extrabold text-slate-900 font-mono tabular-nums">
@@ -483,7 +483,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama siswa atau nomor punggung..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
             />
           </div>
 
@@ -491,7 +491,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
             <select
               value={kuFilter}
               onChange={(e) => setKuFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#EA580C]"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
             >
               <option value="ALL">Semua Kelompok Umur (KU)</option>
               {AGE_GROUPS.map((ku) => (
@@ -647,7 +647,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                               isPaid
                                 ? 'border border-slate-200 bg-white text-slate-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200'
-                                : 'bg-[#EA580C] hover:bg-[#C2410C] text-white'
+                                : 'bg-[#C8232C] hover:bg-[#A31B22] text-white'
                             }`}
                           >
                             {isPaid ? (
@@ -752,7 +752,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                     step={5000}
                     value={detailNominal}
                     onChange={(e) => setDetailNominal(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -764,7 +764,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                     type="date"
                     value={detailTanggal}
                     onChange={(e) => setDetailTanggal(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                     required
                   />
                 </div>
@@ -801,7 +801,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                   value={detailCatatan}
                   onChange={(e) => setDetailCatatan(e.target.value)}
                   placeholder="Contoh: Transfer BCA a.n. Orang Tua, bukti diterima via WA..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                 />
               </div>
 
@@ -838,7 +838,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C]"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22]"
                 >
                   Simpan Pembayaran Lunas
                 </button>

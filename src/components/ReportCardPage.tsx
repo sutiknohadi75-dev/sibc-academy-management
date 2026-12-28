@@ -85,7 +85,7 @@ const CategorySparkline: React.FC<{
       {validPoints.length > 1 && (
         <polyline
           fill="none"
-          stroke="#0F172A"
+          stroke="#142157"
           strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -103,7 +103,7 @@ const CategorySparkline: React.FC<{
                   cx={p.x}
                   cy={p.y}
                   r={isActive ? 3.5 : 2.5}
-                  fill={isActive ? '#EA580C' : '#0F172A'}
+                  fill={isActive ? '#C8232C' : '#142157'}
                   stroke="#FFFFFF"
                   strokeWidth="1"
                 />
@@ -113,7 +113,7 @@ const CategorySparkline: React.FC<{
                   textAnchor="middle"
                   fontSize="7"
                   fontWeight={isActive ? '700' : '500'}
-                  fill={isActive ? '#EA580C' : '#475569'}
+                  fill={isActive ? '#C8232C' : '#475569'}
                   fontFamily="JetBrains Mono, monospace"
                 >
                   {p.v?.toFixed(1)}
@@ -126,7 +126,7 @@ const CategorySparkline: React.FC<{
               textAnchor="middle"
               fontSize="7.5"
               fontWeight={isActive ? '700' : '500'}
-              fill={isActive ? '#EA580C' : '#64748B'}
+              fill={isActive ? '#C8232C' : '#64748B'}
             >
               {p.q}
             </text>
@@ -214,7 +214,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
             <select
               value={selectedStudentId}
               onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-medium focus:outline-none focus:border-[#EA580C]"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-medium focus:outline-none focus:border-[#C8232C]"
             >
               {students.map((s) => (
                 <option key={s.id} value={s.nomor_id}>
@@ -230,7 +230,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
             <select
               value={tahunAjaran}
               onChange={(e) => setTahunAjaran(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-medium focus:outline-none focus:border-[#EA580C]"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-medium focus:outline-none focus:border-[#C8232C]"
             >
               {ACADEMIC_YEARS.map((y) => (
                 <option key={y} value={y}>
@@ -282,7 +282,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold transition-colors shadow-sm whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-xs sm:text-sm font-semibold transition-colors shadow-sm whitespace-nowrap"
           >
             <Printer className="w-4 h-4" />
             Cetak PDF (A4)
@@ -298,17 +298,20 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
       ) : (
         <article className="print-only-sheet max-w-[210mm] mx-auto bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden text-slate-900">
           {/* Official Header Kop */}
-          <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center justify-between gap-4">
+          <div className="bg-[#142157] text-white px-6 py-5 flex items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
               <AcademyLogo size="lg" variant="shield" />
               <div className="min-w-0">
-                <p className="text-[10px] font-bold tracking-[0.2em] text-[#FB923C]">
+                <p className="text-[10px] font-bold tracking-[0.2em] text-[#FCA5A5]">
                   OFFICIAL STUDENT PROGRESS REPORT
                 </p>
-                <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
-                  SEMEN INDONESIA BASKETBALL ACADEMY
+                <h2 className="text-xl sm:text-2xl font-extrabold tracking-wider text-white leading-tight">
+                  SGBA
                 </h2>
-                <p className="text-[11px] text-slate-300 mt-0.5">
+                <p className="text-xs sm:text-sm font-semibold text-blue-100">
+                  Semen Gresik Basketball Academy
+                </p>
+                <p className="text-[11px] text-blue-200/80 mt-0.5">
                   Tahun Ajaran {tahunAjaran} · Quarter {quarter} (
                   {getSemesterFromQuarter(quarter)})
                 </p>
@@ -316,14 +319,14 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
             </div>
             <div className="bg-white p-1.5 rounded-xl shrink-0">
               <QRCodeSVG
-                value={`SIBC:${student.nomor_id}|${tahunAjaran}|${quarter}`}
+                value={`SGBA:${student.nomor_id}|${tahunAjaran}|${quarter}`}
                 size={64}
                 level="M"
-                fgColor="#0F172A"
+                fgColor="#142157"
               />
             </div>
           </div>
-          <div className="h-1.5 bg-[#EA580C]" />
+          <div className="h-1.5 bg-[#C8232C]" />
 
           <div className="p-5 sm:p-6 space-y-5">
             {/* Biodata + Barcode Strip */}
@@ -347,7 +350,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                 </div>
                 <div>
                   <p className="text-[10px] text-slate-500">Kelompok (KU)</p>
-                  <p className="font-bold text-[#EA580C]">
+                  <p className="font-bold text-[#C8232C]">
                     {student.kelompok} ({student.gender})
                   </p>
                 </div>
@@ -384,7 +387,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
             <div className="overflow-x-auto border border-slate-300 rounded-xl">
               <table className="w-full border-collapse text-[11px]">
                 <thead>
-                  <tr className="bg-[#0F172A] text-white">
+                  <tr className="bg-[#142157] text-white">
                     <th
                       colSpan={2}
                       className="py-2 px-3 text-left font-bold tracking-wider border-r border-slate-700"
@@ -538,7 +541,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
 
             {/* Nutrition & Character Development */}
             <div className="space-y-2.5 print-break-avoid">
-              <h3 className="text-xs font-extrabold tracking-widest text-white bg-[#0F172A] px-3.5 py-2 rounded-lg">
+              <h3 className="text-xs font-extrabold tracking-widest text-white bg-[#142157] px-3.5 py-2 rounded-lg">
                 NUTRITION AND CHARACTER DEVELOPMENT
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
@@ -552,17 +555,17 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                         className="w-14 h-20"
                         aria-hidden="true"
                       >
-                        <circle cx="32" cy="14" r="8" fill="#0F172A" />
+                        <circle cx="32" cy="14" r="8" fill="#142157" />
                         <path
                           d="M20 28c0-3 3-5 12-5s12 2 12 5l2 24H18l2-24z"
-                          fill="#EA580C"
+                          fill="#C8232C"
                         />
                         <path
                           d="M19 30l-9 18 5 3 7-14M45 30l9 18-5 3-7-14"
-                          fill="#0F172A"
+                          fill="#142157"
                         />
-                        <path d="M21 52h10l-2 36h-7l-1-36zM33 52h10l-1 36h-7l-2-36z" fill="#0F172A" />
-                        <circle cx="52" cy="54" r="6" fill="#EA580C" stroke="#0F172A" strokeWidth="1.2" />
+                        <path d="M21 52h10l-2 36h-7l-1-36zM33 52h10l-1 36h-7l-2-36z" fill="#142157" />
+                        <circle cx="52" cy="54" r="6" fill="#C8232C" stroke="#142157" strokeWidth="1.2" />
                       </svg>
                     </div>
                     <div className="space-y-1.5 text-xs flex-1">
@@ -595,7 +598,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                     <div className="relative h-2 rounded-full overflow-hidden flex">
                       <div className="w-[25%] bg-amber-400" />
                       <div className="w-[38%] bg-emerald-500" />
-                      <div className="w-[37%] bg-orange-500" />
+                      <div className="w-[37%] bg-red-500" />
                       {bmi.value > 0 && (
                         <div
                           className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-slate-900 border-2 border-white shadow"
@@ -614,7 +617,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                 {/* Right: Nutrition & Character Boxes */}
                 <div className="sm:col-span-7 space-y-2.5">
                   <div className="border border-slate-200 rounded-xl p-3 bg-white">
-                    <p className="text-[10px] font-extrabold tracking-wider text-[#EA580C] mb-1">
+                    <p className="text-[10px] font-extrabold tracking-wider text-[#C8232C] mb-1">
                       NUTRITION
                     </p>
                     <p className="text-[11px] leading-relaxed text-slate-700">
@@ -645,7 +648,9 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                   <p className="font-bold text-slate-900 border-t border-slate-400 inline-block px-6 pt-1.5 min-w-[180px]">
                     {currentEval?.coach_name || '________________________'}
                   </p>
-                  <p className="text-[10px] text-slate-500">SIBC / SIBA Academy</p>
+                  <p className="text-[10px] text-slate-500">
+                    SGBA · Semen Gresik Basketball Academy
+                  </p>
                 </div>
               </div>
 
@@ -663,10 +668,10 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                 </div>
                 <div>
                   <p className="font-bold text-slate-900 border-t border-slate-400 inline-block px-6 pt-1.5 min-w-[180px]">
-                    Koordinator SIBC Academy
+                    Koordinator SGBA
                   </p>
                   <p className="text-[10px] text-slate-500">
-                    Semen Indonesia Basketball Academy
+                    Semen Gresik Basketball Academy
                   </p>
                 </div>
               </div>

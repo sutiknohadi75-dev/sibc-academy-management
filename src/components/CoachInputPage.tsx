@@ -263,7 +263,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
           <select
             value={tahunAjaran}
             onChange={(e) => setTahunAjaran(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#EA580C] focus:bg-white"
+            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#C8232C] focus:bg-white"
           >
             {ACADEMIC_YEARS.map((y) => (
               <option key={y} value={y}>
@@ -305,7 +305,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
               setSelectedKu(e.target.value);
               setBarcodeSearch('');
             }}
-            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#EA580C] focus:bg-white"
+            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#C8232C] focus:bg-white"
           >
             {AGE_GROUPS.map((ku) => (
               <option key={ku} value={ku}>
@@ -330,7 +330,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
             className={`w-full px-3 py-2.5 rounded-xl border text-sm font-medium focus:outline-none ${
               coachError
                 ? 'border-red-500 bg-red-50 text-red-900 placeholder:text-red-400'
-                : 'border-slate-200 bg-slate-50 text-slate-900 focus:border-[#EA580C] focus:bg-white'
+                : 'border-slate-200 bg-slate-50 text-slate-900 focus:border-[#C8232C] focus:bg-white'
             }`}
           />
           {coachError && (
@@ -353,7 +353,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                 value={barcodeSearch}
                 onChange={(e) => setBarcodeSearch(e.target.value)}
                 placeholder="Scan barcode ID / cari nama..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#EA580C]"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#C8232C]"
               />
             </div>
 
@@ -398,14 +398,14 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                     type="button"
                     onClick={() => setSelectedStudentId(stu.nomor_id)}
                     className={`w-full px-4 py-3 text-left transition-colors flex items-start justify-between gap-2 ${
-                      selected ? 'bg-orange-50/80' : 'hover:bg-slate-50'
+                      selected ? 'bg-red-50/80' : 'hover:bg-slate-50'
                     }`}
                   >
                     <div className="min-w-0">
                       <p
                         className={`text-sm truncate ${
                           selected
-                            ? 'font-bold text-[#EA580C]'
+                            ? 'font-bold text-[#C8232C]'
                             : 'font-semibold text-slate-900'
                         }`}
                       >
@@ -491,7 +491,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                         quarter,
                       })
                     }
-                    className="p-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#EA580C] transition-colors"
+                    className="p-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#C8232C] transition-colors"
                     title="Buka Raport A4"
                   >
                     <FileSpreadsheet className="w-5 h-5" />
@@ -528,7 +528,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                       max={jadwal}
                       value={hadir}
                       onChange={(e) => setHadir(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#EA580C]"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#C8232C]"
                     />
                   </div>
                   <div>
@@ -541,7 +541,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                       max={60}
                       value={jadwal}
                       onChange={(e) => setJadwal(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#EA580C]"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#C8232C]"
                     />
                   </div>
                   <div>
@@ -554,7 +554,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                       max={30}
                       value={telat}
                       onChange={(e) => setTelat(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#EA580C]"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#C8232C]"
                     />
                   </div>
                   <div>
@@ -567,7 +567,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                       max={230}
                       value={tinggi}
                       onChange={(e) => setTinggi(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#EA580C]"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#C8232C]"
                     />
                   </div>
                   <div className="col-span-2 sm:col-span-1">
@@ -580,7 +580,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                       max={150}
                       value={berat}
                       onChange={(e) => setBerat(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#EA580C]"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-semibold tabular-nums focus:outline-none focus:border-[#C8232C]"
                     />
                   </div>
                 </div>
@@ -684,7 +684,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                     value={catatan}
                     onChange={(e) => setCatatan(e.target.value)}
                     placeholder="Tuliskan catatan kemajuan teknik, sikap, dan fokus latihan quarter berikutnya..."
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#EA580C]"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#C8232C]"
                   />
                 </div>
 
@@ -698,7 +698,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                   </p>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-semibold transition-colors shadow-sm whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-sm font-semibold transition-colors shadow-sm whitespace-nowrap"
                   >
                     <Save className="w-4 h-4" />
                     {existingEval ? 'Perbarui Evaluasi' : 'Simpan Evaluasi'}

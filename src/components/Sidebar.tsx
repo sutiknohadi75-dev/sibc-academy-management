@@ -49,10 +49,13 @@ interface SidebarProps {
 export const PUBLIC_PAGES: NavPage[] = ['overview', 'gallery'];
 
 export const COACH_PAGES: NavPage[] = [
+  'overview',
   'coach-input',
+  'ku-evaluation',
   'barcode-attendance',
   'database',
   'report-card',
+  'gallery',
   'coach-schedule',
 ];
 
@@ -182,24 +185,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const content = (
-    <div className="flex flex-col h-full bg-[#0F172A] text-white select-none">
+    <div className="flex flex-col h-full bg-[#142157] text-white select-none">
       {/* Brand Lockup */}
-      <div className="px-5 pt-5 pb-4 flex items-center justify-between border-b border-slate-800/80">
+      <div className="px-5 pt-5 pb-4 flex items-center justify-between border-b border-white/10">
         <div className="flex items-center gap-3 min-w-0">
           <AcademyLogo size="md" />
           <div className="min-w-0">
-            <h1 className="text-sm font-extrabold tracking-wide text-white truncate">
-              SIBC ACADEMY
+            <h1 className="text-base font-extrabold tracking-wider text-white leading-tight truncate">
+              SGBA
             </h1>
-            <p className="text-[11px] text-slate-400 truncate">
-              Basketball Management System
+            <p className="text-[11px] text-blue-200/90 leading-snug line-clamp-2">
+              Semen Gresik Basketball Academy
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={onCloseMobile}
-          className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+          className="lg:hidden p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-[#1E327D]"
           aria-label="Tutup menu"
         >
           <X className="w-5 h-5" />
@@ -207,10 +210,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Access Status & Barcode Login / Logout */}
-      <div className="px-4 pt-4 pb-3 border-b border-slate-800/80 space-y-2.5">
+      <div className="px-4 pt-4 pb-3 border-b border-white/10 space-y-2.5">
         {!isStaff ? (
           <div className="space-y-2">
-            <p className="text-[11px] font-semibold tracking-wider text-slate-400 px-1">
+            <p className="text-[11px] font-semibold tracking-wider text-blue-200/80 px-1">
               MODE PENGGUNA UMUM
             </p>
             <button
@@ -219,20 +222,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onCloseMobile();
                 onOpenLogin();
               }}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap"
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap"
             >
               <ScanBarcode className="w-4 h-4 shrink-0" />
               Masuk Admin / Coach
             </button>
-            <p className="text-[11px] text-slate-400 px-1 leading-relaxed">
+            <p className="text-[11px] text-blue-200/80 px-1 leading-relaxed">
               Scan barcode personil untuk membuka menu penilaian, data siswa, arsip, dan raport.
             </p>
           </div>
         ) : (
           <>
-            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
+            <div className="p-3 rounded-xl bg-[#0E1740] border border-white/10 space-y-2.5">
               <div className="flex items-start gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#EA580C]/20 text-[#FB923C] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-[#C8232C]/25 text-[#FCA5A5] flex items-center justify-center shrink-0">
                   {role === 'Admin' ? (
                     <ShieldCheck className="w-4 h-4" />
                   ) : (
@@ -243,7 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <p className="text-xs font-bold text-white truncate">
                     {activePersonnel?.nama || role}
                   </p>
-                  <p className="text-[11px] text-slate-400 font-mono truncate">
+                  <p className="text-[11px] text-blue-200/80 font-mono truncate">
                     {role} · {activePersonnel?.barcode_code}
                   </p>
                 </div>
@@ -254,7 +257,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onLogout();
                   onCloseMobile();
                 }}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#1E327D] hover:bg-[#2841A0] text-blue-100 text-xs font-semibold transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 Logout (Kembali ke Umum)
@@ -263,7 +266,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Quick Document Search (Staff Only) */}
             <div className="relative pt-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 mt-0.5 pointer-events-none" />
+              <Search className="w-4 h-4 text-blue-300/80 absolute left-3 top-1/2 -translate-y-1/2 mt-0.5 pointer-events-none" />
               <input
                 type="text"
                 value={query}
@@ -272,13 +275,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onBlur={() => setTimeout(() => setFocused(false), 180)}
                 placeholder="Cari siswa, ID, KU, Akta, KK..."
                 aria-label="Pencarian cepat dokumen dan siswa"
-                className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-800/90 border border-slate-700/80 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#EA580C] focus:ring-1 focus:ring-[#EA580C] transition-colors"
+                className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#0E1740] border border-white/15 text-xs text-white placeholder:text-blue-300/70 focus:outline-none focus:border-[#C8232C] focus:ring-1 focus:ring-[#C8232C] transition-colors"
               />
               {query && (
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 mt-0.5 text-slate-400 hover:text-white"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 mt-0.5 text-blue-300 hover:text-white"
                   aria-label="Hapus pencarian"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -305,9 +308,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 key={doc.id}
                                 type="button"
                                 onMouseDown={() => handleSelectDoc(doc)}
-                                className="w-full px-3 py-2 text-left hover:bg-orange-50 flex items-start gap-2.5 transition-colors"
+                                className="w-full px-3 py-2 text-left hover:bg-red-50 flex items-start gap-2.5 transition-colors"
                               >
-                                <FileText className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
+                                <FileText className="w-4 h-4 text-[#C8232C] shrink-0 mt-0.5" />
                                 <div className="min-w-0">
                                   <p className="text-xs font-semibold text-slate-900 truncate">
                                     {doc.jenis_dokumen}
@@ -352,7 +355,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 <button
                                   type="button"
                                   onMouseDown={() => handleSelectStudent(stu, 'archive')}
-                                  className="text-[10px] font-semibold text-[#EA580C] hover:underline shrink-0"
+                                  className="text-[10px] font-semibold text-[#C8232C] hover:underline shrink-0"
                                 >
                                   Arsip
                                 </button>
@@ -372,7 +375,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Navigation Links */}
       <nav className="flex-1 px-3 py-4 overflow-y-auto space-y-1" aria-label="Menu Utama">
-        <p className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-slate-400">
+        <p className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-blue-300/70">
           MENU UTAMA
         </p>
         {NAV_ITEMS.map((item) => {
@@ -387,29 +390,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-disabled={locked}
               className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
                 locked
-                  ? 'text-slate-500 opacity-55 hover:opacity-75 hover:bg-slate-800/40 cursor-not-allowed'
+                  ? 'text-blue-300/50 opacity-60 hover:opacity-80 hover:bg-[#1E327D]/40 cursor-not-allowed'
                   : active
-                  ? 'bg-[#EA580C] text-white font-semibold shadow-sm'
-                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                  ? 'bg-[#C8232C] text-white font-semibold shadow-sm'
+                  : 'text-blue-100/90 hover:bg-[#1E327D] hover:text-white'
               }`}
             >
               <span className="flex items-center gap-3 min-w-0">
                 <Icon className="w-4 h-4 shrink-0" />
                 <span className="truncate">{item.label}</span>
               </span>
-              {locked && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-500" />}
+              {locked && <Lock className="w-3.5 h-3.5 shrink-0 text-blue-300/60" />}
             </button>
           );
         })}
       </nav>
 
       {/* Quiet Footer */}
-      <div className="px-5 py-3.5 border-t border-slate-800/80 text-[11px] text-slate-400">
-        <p className="font-medium text-slate-300">
+      <div className="px-5 py-3.5 border-t border-white/10 text-[11px] text-blue-200/80">
+        <p className="font-bold text-white tracking-wide">SGBA</p>
+        <p className="text-[10px] text-blue-200/80">Semen Gresik Basketball Academy</p>
+        <p className="mt-1 text-[10px] text-blue-300/70">
           Musim {DEFAULT_ACADEMIC_YEAR} · {DEFAULT_QUARTER}
-        </p>
-        <p className="mt-0.5 text-slate-500">
-          Penyimpanan lokal aktif · Siap Supabase
         </p>
       </div>
     </div>

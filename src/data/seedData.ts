@@ -25,7 +25,7 @@ import {
 } from '../utils/wibTime';
 import { SEED_STUDENTS } from './seedStudents';
 
-export const HERO_BANNER_IMAGE = '/src/assets/images/hero_sibc_training_1798432858616.jpg';
+export const HERO_BANNER_IMAGE = '/src/assets/images/hero_sibc_team_hd_1798472152405.jpg';
 export const GALLERY_IMAGES = {
   dribble: '/src/assets/images/gallery_dribble_drill_1798432858657.jpg',
   sparring: '/src/assets/images/gallery_sparring_match_1798432858759.jpg',

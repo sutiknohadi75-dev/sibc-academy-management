@@ -12,8 +12,8 @@
   }
 
   body {
-    background-color: #F8FAFC;
-    color: #0F172A;
+    background-color: #F5F7FC;
+    color: #142157;
   }
 }
 
@@ -23,7 +23,7 @@ input[type="range"].sibc-slider {
   appearance: none;
   height: 8px;
   border-radius: 9999px;
-  background: #E2E8F0;
+  background: #DCE3F2;
   outline: none;
 }
 
@@ -33,9 +33,9 @@ input[type="range"].sibc-slider::-webkit-slider-thumb {
   width: 22px;
   height: 22px;
   border-radius: 9999px;
-  background: #EA580C;
+  background: #C8232C;
   border: 3px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+  box-shadow: 0 1px 4px rgba(20, 33, 87, 0.32);
   cursor: pointer;
   transition: transform 0.12s ease;
 }
@@ -48,9 +48,9 @@ input[type="range"].sibc-slider::-moz-range-thumb {
   width: 22px;
   height: 22px;
   border-radius: 9999px;
-  background: #EA580C;
+  background: #C8232C;
   border: 3px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+  box-shadow: 0 1px 4px rgba(20, 33, 87, 0.32);
   cursor: pointer;
 }
 
@@ -84,6 +84,33 @@ input[type="range"].sibc-slider::-moz-range-thumb {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  /* When Kartu Anggota & Barcode modal is open, print ONLY the ID card cleanly */
+  body.sibc-print-id-card-active * {
+    visibility: hidden !important;
+  }
+
+  body.sibc-print-id-card-active .sibc-id-card-printable,
+  body.sibc-print-id-card-active .sibc-id-card-printable * {
+    visibility: visible !important;
+  }
+
+  body.sibc-print-id-card-active .sibc-id-card-printable {
+    position: fixed !important;
+    top: 10mm !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: 96mm !important;
+    max-width: 96mm !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 14px !important;
+    overflow: hidden !important;
+    background: #FFFFFF !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
 }
 
 /* Smooth infinite marquee ticker for TOP KU leaderboard */
@@ -111,4 +138,47 @@ input[type="range"].sibc-slider::-moz-range-thumb {
   .sibc-marquee-track {
     animation: none;
   }
+  .sibc-scan-laser {
+    animation: none;
+  }
 }
+
+/* Animated scanner laser beam inside camera viewfinder */
+@keyframes sibc-scan-sweep {
+  0% {
+    top: 8%;
+    opacity: 0.85;
+  }
+  50% {
+    top: 88%;
+    opacity: 1;
+  }
+  100% {
+    top: 8%;
+    opacity: 0.85;
+  }
+}
+
+.sibc-scan-laser {
+  animation: sibc-scan-sweep 2.1s ease-in-out infinite;
+}
+
+/* Make html5-qrcode injected video fit cleanly inside our custom viewfinder */
+.sibc-html5qr-host {
+  width: 100% !important;
+  height: 100% !important;
+  border: none !important;
+}
+
+.sibc-html5qr-host video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 0 !important;
+}
+
+.sibc-html5qr-host #qr-shaded-region,
+.sibc-html5qr-host img {
+  display: none !important;
+}
+

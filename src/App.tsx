@@ -17,6 +17,8 @@ import type {
   TuitionPayment,
 } from './types';
 import { academyService, isSupabaseConfigured } from './services/academyService';
+import { computeAge, getAutoKU } from './utils/calculations';
+import { getCurrentYearWib } from './utils/wibTime';
 import { AcademyLogo } from './components/AcademyLogo';
 import { ArchivePage } from './components/ArchivePage';
 import { BarcodeAttendancePage } from './components/BarcodeAttendancePage';
@@ -156,7 +158,7 @@ export function App() {
     (label: string) => {
       if (role === 'Coach') {
         notify(
-          `Akses ditolak: Menu "${label}" khusus Admin. Peran Coach hanya dapat mengakses Input Coach, Absensi Barcode, Database Siswa, Raport Siswa, dan Jadwal Pelatih.`,
+          `Akses ditolak: Menu "${label}" khusus Admin. Menu Iuran Siswa, Arsip Dokumen, dan Kelola Personil hanya dapat diakses oleh Admin.`,
           'error'
         );
         return;
@@ -261,6 +263,21 @@ export function App() {
     });
   }, []);
 
+  const handleSyncAutoKu = useCallback(() => {
+    const curYear = getCurrentYearWib();
+    setStudents((prev) =>
+      prev.map((s) => {
+        if (!s.tahun_kelahiran || s.tahun_kelahiran < 1990) return s;
+        const nextAge = computeAge(s.tahun_kelahiran, curYear);
+        const nextKu = getAutoKU(s.tahun_kelahiran, s.gender, curYear);
+        if (s.kelompok !== nextKu || s.umur !== nextAge) {
+          return { ...s, umur: nextAge, kelompok: nextKu };
+        }
+        return s;
+      })
+    );
+  }, []);
+
   const handleAddDocument = useCallback((doc: StudentDocument) => {
     setDocuments((prev) => [doc, ...prev]);
   }, []);
@@ -350,34 +367,39 @@ export function App() {
 
       <div className="flex-1 min-w-0 lg:pl-72 flex flex-col min-h-screen">
         {/* Mobile Top Bar */}
-        <header className="lg:hidden sticky top-0 z-20 h-14 bg-[#0F172A] text-white px-4 flex items-center justify-between gap-2 border-b border-slate-800 no-print">
+        <header className="lg:hidden sticky top-0 z-20 h-14 bg-[#142157] text-white px-4 flex items-center justify-between gap-2 border-b border-white/10 no-print">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="p-2 -ml-2 rounded-lg text-slate-200 hover:bg-slate-800"
+              className="p-2 -ml-2 rounded-lg text-blue-100 hover:bg-[#1E327D]"
               aria-label="Buka menu navigasi"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 min-w-0">
               <AcademyLogo size="sm" />
-              <span className="text-sm font-extrabold tracking-wide truncate">
-                SIBC ACADEMY
-              </span>
+              <div className="min-w-0 leading-tight">
+                <p className="text-sm font-extrabold tracking-wider text-white truncate">
+                  SGBA
+                </p>
+                <p className="text-[9px] text-blue-200 truncate">
+                  Semen Gresik Basketball Academy
+                </p>
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <LiveWibClock compact />
             {isStaff ? (
-              <span className="text-xs font-semibold text-white bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-lg shrink-0">
+              <span className="text-xs font-semibold text-white bg-[#1E327D] border border-white/15 px-2.5 py-1 rounded-lg shrink-0">
                 {role}
               </span>
             ) : (
               <button
                 type="button"
                 onClick={() => openLoginModal()}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] px-2.5 py-1.5 rounded-lg shrink-0"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22] px-2.5 py-1.5 rounded-lg shrink-0"
               >
                 <ScanBarcode className="w-3.5 h-3.5" />
                 Masuk
@@ -391,18 +413,18 @@ export function App() {
           {/* Content Header */}
           <div className="flex items-start justify-between gap-4 mb-6 no-print">
             <div className="min-w-0">
-              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#142157] tracking-tight">
                 {meta.title}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                SIBC Academy / {meta.breadcrumb}
+                SGBA · Semen Gresik Basketball Academy / {meta.breadcrumb}
               </p>
             </div>
             <div className="flex items-center gap-2.5 shrink-0">
               <LiveWibClock />
               {isStaff ? (
                 <div className="hidden sm:block text-right bg-white border border-slate-200/80 shadow-sm rounded-xl px-4 py-2 shrink-0">
-                  <p className="text-xs font-bold text-slate-900">
+                  <p className="text-xs font-bold text-[#142157]">
                     {authSession.personnel?.nama || role}
                   </p>
                   <p className="text-[11px] text-slate-500 font-mono">
@@ -413,9 +435,9 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => openLoginModal()}
-                  className="hidden sm:inline-flex items-center gap-2 bg-white hover:bg-orange-50 border border-slate-200/80 hover:border-[#EA580C] shadow-sm rounded-xl px-4 py-2.5 text-xs font-semibold text-slate-800 transition-colors shrink-0 whitespace-nowrap"
+                  className="hidden sm:inline-flex items-center gap-2 bg-white hover:bg-red-50 border border-slate-200/80 hover:border-[#C8232C] shadow-sm rounded-xl px-4 py-2.5 text-xs font-semibold text-[#142157] transition-colors shrink-0 whitespace-nowrap"
                 >
-                  <ScanBarcode className="w-4 h-4 text-[#EA580C]" />
+                  <ScanBarcode className="w-4 h-4 text-[#C8232C]" />
                   Masuk Admin / Coach
                 </button>
               )}
@@ -484,6 +506,7 @@ export function App() {
               onDeleteStudent={handleDeleteStudent}
               onSaveStudentPhoto={handleSaveStudentPhoto}
               onImportStudents={handleImportStudents}
+              onSyncAutoKu={handleSyncAutoKu}
               onNavigate={handleNavigate}
               onNotify={notify}
             />

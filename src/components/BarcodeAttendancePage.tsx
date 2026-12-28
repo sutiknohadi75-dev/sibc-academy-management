@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -18,7 +17,9 @@ import type {
   Student,
 } from '../types';
 import { ATTENDANCE_STATUSES } from '../types';
+import { playScanBeep, unlockScannerAudio } from '../utils/sound';
 import { getCurrentWibTime, getTodayWibIsoDate } from '../utils/wibTime';
+import { CameraBarcodeScanner } from './CameraBarcodeScanner';
 
 interface BarcodeAttendancePageProps {
   students: Student[];
@@ -28,8 +29,6 @@ interface BarcodeAttendancePageProps {
   onDeleteLog: (id: string) => void;
   onNotify: (text: string, type: 'success' | 'error') => void;
 }
-
-const CAMERA_READER_ID = 'sibc-attendance-camera-reader';
 
 function getStatusBadge(status: AttendanceStatus): {
   label: string;
@@ -70,168 +69,146 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
     text: string;
   } | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraError, setCameraError] = useState('');
+  const [cameraSuccessBadge, setCameraSuccessBadge] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const scannerRef = useRef<Html5Qrcode | null>(null);
+  const badgeTimerRef = useRef<number | null>(null);
 
   const dailyLogs = useMemo(
     () => logs.filter((l) => l.tanggal === selectedDate),
     [logs, selectedDate]
   );
 
-  // Refs for stable camera callback access
+  // Refs for stable camera callback access without restarting the camera stream
   const stateRef = useRef({
     students,
     dailyLogs,
     selectedDate,
     status,
     recorderName,
+    onAddLog,
+    onNotify,
   });
-  stateRef.current = { students, dailyLogs, selectedDate, status, recorderName };
+  stateRef.current = {
+    students,
+    dailyLogs,
+    selectedDate,
+    status,
+    recorderName,
+    onAddLog,
+    onNotify,
+  };
 
   useEffect(() => {
     inputRef.current?.focus();
   }, [selectedDate]);
 
-  const stopCamera = async () => {
-    const inst = scannerRef.current;
-    scannerRef.current = null;
-    if (inst) {
-      try {
-        if (inst.isScanning) await inst.stop();
-        inst.clear();
-      } catch {
-        // ignore teardown errors
-      }
-    }
-  };
-
   useEffect(() => {
-    if (!cameraOpen) {
-      void stopCamera();
-      setCameraError('');
-      return;
-    }
-
-    let cancelled = false;
-    let lastScanned = '';
-    let lastTime = 0;
-
-    const startCamera = async () => {
-      try {
-        const reader = new Html5Qrcode(CAMERA_READER_ID, {
-          verbose: false,
-          formatsToSupport: [
-            Html5QrcodeSupportedFormats.CODE_128,
-            Html5QrcodeSupportedFormats.QR_CODE,
-          ],
-        });
-        scannerRef.current = reader;
-        await reader.start(
-          { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 250, height: 110 } },
-          (decoded) => {
-            if (cancelled) return;
-            const now = Date.now();
-            // Extract 8-digit ID if QR payload starts with SIBC:XXXXXXXX
-            const sibcMatch = decoded.match(/SIBC:(\d{8})/);
-            const cleanCode = (sibcMatch ? sibcMatch[1] : decoded).trim();
-            if (cleanCode === lastScanned && now - lastTime < 2200) return;
-            lastScanned = cleanCode;
-            lastTime = now;
-            processScanCode(cleanCode);
-          },
-          () => {
-            // ignore non-decoded frames
-          }
-        );
-      } catch {
-        if (!cancelled) {
-          setCameraError(
-            'Kamera tidak tersedia atau izin ditolak. Gunakan scanner USB/Bluetooth atau input manual.'
-          );
-        }
+    return () => {
+      if (badgeTimerRef.current !== null) {
+        window.clearTimeout(badgeTimerRef.current);
       }
     };
+  }, []);
 
-    const timer = window.setTimeout(() => {
-      void startCamera();
-    }, 100);
+  const processScanCode = useCallback(
+    (rawInput: string, fromCamera = false) => {
+      // Extract student ID if QR payload uses SGBA:<id>|... or SIBC:<id>|... format
+      const qrMatch = rawInput.match(/(?:SGBA|SIBC):([^|\s]+)/i);
+      const code = (qrMatch ? qrMatch[1] : rawInput).trim();
 
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      void stopCamera();
-    };
-  }, [cameraOpen]);
+      if (!code) {
+        setFeedback({
+          type: 'error',
+          text: 'Masukkan atau pindai Nomor ID (8 digit) atau Nomor Punggung (4 digit) siswa.',
+        });
+        return;
+      }
 
-  const processScanCode = (rawInput: string) => {
-    const code = rawInput.trim();
-    if (!code) {
-      setFeedback({
-        type: 'error',
-        text: 'Masukkan atau pindai Nomor ID (8 digit) atau Nomor Punggung (4 digit) siswa.',
-      });
-      return;
-    }
+      const {
+        students: curStudents,
+        dailyLogs: curDailyLogs,
+        selectedDate: curDate,
+        status: curStatus,
+        recorderName: curRecorder,
+        onAddLog: addLog,
+        onNotify: notify,
+      } = stateRef.current;
 
-    const {
-      students: curStudents,
-      dailyLogs: curDailyLogs,
-      selectedDate: curDate,
-      status: curStatus,
-      recorderName: curRecorder,
-    } = stateRef.current;
+      const upperCode = code.toUpperCase();
+      const paddedJersey = /^\d+$/.test(code) ? code.padStart(4, '0') : code;
+      const matched = curStudents.find(
+        (s) =>
+          s.nomor_id.toUpperCase() === upperCode ||
+          s.nomor_punggung === code ||
+          s.nomor_punggung === paddedJersey
+      );
 
-    const paddedJersey = /^\d+$/.test(code) ? code.padStart(4, '0') : code;
-    const matched = curStudents.find(
-      (s) =>
-        s.nomor_id === code ||
-        s.nomor_punggung === code ||
-        s.nomor_punggung === paddedJersey
-    );
+      if (!matched) {
+        if (fromCamera) playScanBeep('error');
+        const msg = `Barcode / ID "${code}" tidak ditemukan pada database siswa.`;
+        setFeedback({ type: 'error', text: msg });
+        notify(msg, 'error');
+        return;
+      }
 
-    if (!matched) {
-      const msg = `Barcode / ID "${code}" tidak ditemukan pada database siswa.`;
-      setFeedback({ type: 'error', text: msg });
-      onNotify(msg, 'error');
-      return;
-    }
+      const alreadyLogged = curDailyLogs.find((l) => l.nomor_id === matched.nomor_id);
+      if (alreadyLogged) {
+        if (fromCamera) playScanBeep('error');
+        const msg = `${matched.nama} (${matched.nomor_id}) sudah tercatat absen pada ${curDate} (${alreadyLogged.status}).`;
+        setFeedback({ type: 'error', text: msg });
+        notify(msg, 'error');
+        return;
+      }
 
-    const alreadyLogged = curDailyLogs.find((l) => l.nomor_id === matched.nomor_id);
-    if (alreadyLogged) {
-      const msg = `${matched.nama} (${matched.nomor_id}) sudah tercatat absen pada ${curDate} (${alreadyLogged.status}).`;
-      setFeedback({ type: 'error', text: msg });
-      onNotify(msg, 'error');
-      return;
-    }
+      const now = new Date();
+      const waktuWib = getCurrentWibTime(now);
+      const newLog: AttendanceLog = {
+        id: `att-${matched.nomor_id}-${now.getTime()}`,
+        tanggal: curDate,
+        waktu_wib: waktuWib,
+        nomor_id: matched.nomor_id,
+        nama_siswa: matched.nama,
+        kelompok: matched.kelompok,
+        status: curStatus,
+        pencatat: curRecorder,
+        created_at: now.toISOString(),
+      };
 
-    const now = new Date();
-    const waktuWib = getCurrentWibTime(now);
-    const newLog: AttendanceLog = {
-      id: `att-${matched.nomor_id}-${now.getTime()}`,
-      tanggal: curDate,
-      waktu_wib: waktuWib,
-      nomor_id: matched.nomor_id,
-      nama_siswa: matched.nama,
-      kelompok: matched.kelompok,
-      status: curStatus,
-      pencatat: curRecorder,
-      created_at: now.toISOString(),
-    };
+      addLog(newLog);
+      playScanBeep('success');
 
-    onAddLog(newLog);
-    const okMsg = `${matched.nama} (${matched.kelompok}) tercatat ${curStatus} pada ${waktuWib}.`;
-    setFeedback({ type: 'success', text: okMsg });
-    onNotify(okMsg, 'success');
-    setScanInput('');
-    inputRef.current?.focus();
-  };
+      const okMsg = `${matched.nama} (${matched.kelompok}) tercatat ${curStatus} pada ${waktuWib}.`;
+      setFeedback({ type: 'success', text: okMsg });
+      notify(okMsg, 'success');
+      setScanInput('');
+
+      if (fromCamera) {
+        setCameraSuccessBadge(`${matched.nama} • ${waktuWib}`);
+        if (badgeTimerRef.current !== null) {
+          window.clearTimeout(badgeTimerRef.current);
+        }
+        badgeTimerRef.current = window.setTimeout(() => {
+          setCameraSuccessBadge(null);
+        }, 2200);
+      } else {
+        inputRef.current?.focus();
+      }
+    },
+    []
+  );
+
+  const handleCameraDetected = useCallback(
+    (decodedText: string) => {
+      processScanCode(decodedText, true);
+    },
+    [processScanCode]
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    processScanCode(scanInput);
+    unlockScannerAudio();
+    processScanCode(scanInput, false);
   };
 
   const quickSamples = useMemo(() => {
@@ -265,7 +242,7 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
 
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
-              <Calendar className="w-4 h-4 text-[#EA580C]" />
+              <Calendar className="w-4 h-4 text-[#C8232C]" />
               <input
                 type="date"
                 value={selectedDate}
@@ -280,43 +257,49 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
 
             <button
               type="button"
-              onClick={() => setCameraOpen((prev) => !prev)}
+              onClick={() => {
+                unlockScannerAudio();
+                setCameraOpen((prev) => !prev);
+              }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
                 cameraOpen
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                  : 'bg-[#142157] text-white border-[#142157] hover:bg-slate-800'
               }`}
             >
               {cameraOpen ? (
                 <>
-                  <CameraOff className="w-4 h-4" />
+                  <CameraOff className="w-4 h-4 text-red-400" />
                   Tutup Kamera
                 </>
               ) : (
                 <>
-                  <Camera className="w-4 h-4 text-[#EA580C]" />
-                  Scan Kamera
+                  <Camera className="w-4 h-4 text-[#FCA5A5]" />
+                  Buka Kamera Scan
                 </>
               )}
             </button>
           </div>
         </div>
 
-        {/* Optional Live Camera Reader */}
+        {/* Live Camera Barcode / QR Scanner */}
         {cameraOpen && (
-          <div className="rounded-xl overflow-hidden bg-slate-950 border border-slate-200 p-3">
-            {cameraError ? (
-              <p className="text-xs text-slate-200 text-center py-6">{cameraError}</p>
-            ) : (
-              <div id={CAMERA_READER_ID} className="max-w-md mx-auto" />
-            )}
+          <div className="max-w-xl mx-auto">
+            <CameraBarcodeScanner
+              active={cameraOpen}
+              cooldownMs={2000}
+              lastSuccessBadge={cameraSuccessBadge}
+              onDetected={handleCameraDetected}
+              onClose={() => setCameraOpen(false)}
+              helperText="Arahkan kamera ke Barcode / QR Code kartu siswa — otomatis mencatat kehadiran & jeda 2 detik"
+            />
           </div>
         )}
 
         {/* Fast Scanner Form */}
         <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-3">
           <div className="lg:col-span-6 relative">
-            <ScanBarcode className="w-5 h-5 text-[#EA580C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <ScanBarcode className="w-5 h-5 text-[#C8232C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={inputRef}
               type="text"
@@ -327,7 +310,7 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
                 if (feedback) setFeedback(null);
               }}
               placeholder="Scan barcode / ketik Nomor ID (8 digit) atau No. Punggung (4 digit)..."
-              className="w-full pl-11 pr-3 py-3 rounded-xl border-2 border-slate-200 focus:border-[#EA580C] font-mono text-sm text-slate-900 focus:outline-none transition-colors"
+              className="w-full pl-11 pr-3 py-3 rounded-xl border-2 border-slate-200 focus:border-[#C8232C] font-mono text-sm text-slate-900 focus:outline-none transition-colors"
               autoComplete="off"
             />
           </div>
@@ -337,7 +320,7 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
               value={status}
               onChange={(e) => setStatus(e.target.value as AttendanceStatus)}
               aria-label="Status kehadiran"
-              className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#EA580C]"
+              className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8232C]"
             >
               {ATTENDANCE_STATUSES.map((st) => (
                 <option key={st} value={st}>
@@ -350,7 +333,7 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
           <div className="lg:col-span-3">
             <button
               type="submit"
-              className="w-full h-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-semibold transition-colors shadow-sm whitespace-nowrap"
+              className="w-full h-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-sm font-semibold transition-colors shadow-sm whitespace-nowrap"
             >
               <UserCheck className="w-4 h-4" />
               Catat Hadir
@@ -393,7 +376,7 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
                     already
                       ? 'bg-emerald-50/70 border-emerald-200 text-emerald-700'
-                      : 'bg-slate-50 hover:bg-orange-50 border-slate-200 hover:border-[#EA580C] text-slate-700'
+                      : 'bg-slate-50 hover:bg-red-50 border-slate-200 hover:border-[#C8232C] text-slate-700'
                   }`}
                 >
                   <span className="font-mono font-bold">{stu.nomor_id}</span>

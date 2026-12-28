@@ -63,8 +63,8 @@ type EvalTab = 'ku' | 'compare-students' | 'compare-ku' | 'compare-year';
 const MAX_COMPARE_STUDENTS = 5;
 
 const STUDENT_COMPARE_COLORS = [
-  '#EA580C', // SIBC Orange
-  '#0F172A', // SIBC Navy
+  '#C8232C', // SGBA Crimson
+  '#142157', // SGBA Royal Navy
   '#0284C7', // Sky Blue
   '#16A34A', // Emerald
   '#9333EA', // Purple
@@ -359,7 +359,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
             <select
               value={selectedKu}
               onChange={(e) => setSelectedKu(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#EA580C]"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8232C]"
             >
               {AGE_GROUPS.map((ku) => (
                 <option key={ku} value={ku}>
@@ -376,7 +376,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
             <select
               value={tahunAjaran}
               onChange={(e) => setTahunAjaran(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#EA580C]"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8232C]"
             >
               {ACADEMIC_YEARS.map((y) => (
                 <option key={y} value={y}>
@@ -436,7 +436,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
               <UserCheck className="w-3.5 h-3.5" />
               Bandingkan Antar Siswa
               {selectedStudentIds.length > 0 && (
-                <span className="ml-0.5 font-mono text-[10px] font-bold text-[#EA580C]">
+                <span className="ml-0.5 font-mono text-[10px] font-bold text-[#C8232C]">
                   ({selectedStudentIds.length}/{MAX_COMPARE_STUDENTS})
                 </span>
               )}
@@ -470,7 +470,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
           {activeTab === 'compare-students' ? (
             <p className="text-xs text-slate-500 tabular-nums">
               Dipilih:{' '}
-              <strong className="text-[#EA580C] font-mono">
+              <strong className="text-[#C8232C] font-mono">
                 {comparedStudents.length}/{MAX_COMPARE_STUDENTS} Siswa
               </strong>{' '}
               · Periode TA {tahunAjaran} ({quarter})
@@ -482,7 +482,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                 {primaryMetrics.evaluated.length}/{primaryMetrics.roster.length}
               </strong>{' '}
               · Rata-rata Poin:{' '}
-              <strong className="text-[#EA580C] font-mono">
+              <strong className="text-[#C8232C] font-mono">
                 {primaryMetrics.avgPoints}/150
               </strong>
             </p>
@@ -563,14 +563,14 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                   value={studentSearch}
                   onChange={(e) => setStudentSearch(e.target.value)}
                   placeholder="Cari nama siswa, no. punggung, nomor ID, atau KU..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:border-[#EA580C]"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:border-[#C8232C]"
                 />
               </div>
               <div className="sm:col-span-4">
                 <select
                   value={studentKuFilter}
                   onChange={(e) => setStudentKuFilter(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:border-[#EA580C]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:border-[#C8232C]"
                 >
                   <option value="ALL">Semua Kelompok Umur (KU)</option>
                   {AGE_GROUPS.map((ku) => (
@@ -603,7 +603,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                       onClick={() => handleToggleStudentCompare(stu.nomor_id)}
                       className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
                         isSelected
-                          ? 'bg-orange-50/70'
+                          ? 'bg-red-50/70'
                           : 'hover:bg-slate-50'
                       }`}
                     >
@@ -664,7 +664,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
             <select
               value={compareKu}
               onChange={(e) => setCompareKu(e.target.value)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#EA580C] focus:bg-white"
+              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8232C] focus:bg-white"
             >
               {AGE_GROUPS.map((ku) => (
                 <option key={ku} value={ku}>
@@ -687,7 +687,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
             <select
               value={compareYear}
               onChange={(e) => setCompareYear(e.target.value)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#EA580C] focus:bg-white"
+              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8232C] focus:bg-white"
             >
               {ACADEMIC_YEARS.map((y) => (
                 <option key={y} value={y}>
@@ -749,8 +749,8 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                     <Radar
                       name={selectedKu}
                       dataKey="skor"
-                      stroke="#EA580C"
-                      fill="#EA580C"
+                      stroke="#C8232C"
+                      fill="#C8232C"
                       fillOpacity={0.32}
                       strokeWidth={2.2}
                     />
@@ -852,16 +852,16 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                   <Radar
                     name={selectedKu}
                     dataKey="primary"
-                    stroke="#EA580C"
-                    fill="#EA580C"
+                    stroke="#C8232C"
+                    fill="#C8232C"
                     fillOpacity={0.3}
                     strokeWidth={2.2}
                   />
                   <Radar
                     name={compareKu}
                     dataKey="secondary"
-                    stroke="#0F172A"
-                    fill="#0F172A"
+                    stroke="#142157"
+                    fill="#142157"
                     fillOpacity={0.18}
                     strokeWidth={2.2}
                   />
@@ -914,14 +914,14 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                   <Bar
                     dataKey="primary"
                     name={selectedKu}
-                    fill="#EA580C"
+                    fill="#C8232C"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={28}
                   />
                   <Bar
                     dataKey="secondary"
                     name={compareKu}
-                    fill="#0F172A"
+                    fill="#142157"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={28}
                   />
@@ -956,16 +956,16 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                   <Radar
                     name={`TA ${tahunAjaran}`}
                     dataKey="current"
-                    stroke="#EA580C"
-                    fill="#EA580C"
+                    stroke="#C8232C"
+                    fill="#C8232C"
                     fillOpacity={0.32}
                     strokeWidth={2.2}
                   />
                   <Radar
                     name={`TA ${compareYear}`}
                     dataKey="previous"
-                    stroke="#0F172A"
-                    fill="#0F172A"
+                    stroke="#142157"
+                    fill="#142157"
                     fillOpacity={0.16}
                     strokeWidth={2.2}
                   />
@@ -1018,14 +1018,14 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                   <Bar
                     dataKey="current"
                     name={`TA ${tahunAjaran}`}
-                    fill="#EA580C"
+                    fill="#C8232C"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={28}
                   />
                   <Bar
                     dataKey="previous"
                     name={`TA ${compareYear}`}
-                    fill="#0F172A"
+                    fill="#142157"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={28}
                   />
@@ -1220,7 +1220,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
                       {/* Total Poin */}
-                      <tr className="bg-orange-50/30">
+                      <tr className="bg-red-50/30">
                         <td className="py-3 px-4 text-xs font-bold text-slate-700">
                           Total Poin (/150)
                         </td>
@@ -1237,7 +1237,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                               {item.totalPoints !== null ? (
                                 <span
                                   className={`text-sm font-extrabold ${
-                                    isTop ? 'text-[#EA580C]' : 'text-slate-900'
+                                    isTop ? 'text-[#C8232C]' : 'text-slate-900'
                                   }`}
                                 >
                                   {item.totalPoints} / 150
@@ -1370,7 +1370,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                                   quarter,
                                 })
                               }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#EA580C] text-xs font-semibold transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-[#C8232C] text-xs font-semibold transition-colors"
                             >
                               <FileSpreadsheet className="w-3.5 h-3.5" />
                               Lihat Raport
@@ -1496,7 +1496,7 @@ export const KuEvaluationPage: React.FC<KuEvaluationPageProps> = ({
                               quarter,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#EA580C] text-xs font-semibold transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-[#C8232C] text-xs font-semibold transition-colors"
                         >
                           <FileSpreadsheet className="w-3.5 h-3.5" />
                           Lihat Raport
