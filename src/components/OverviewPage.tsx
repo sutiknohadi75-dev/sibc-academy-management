@@ -405,8 +405,48 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </section>
 
-      {/* PUBLIC MODE: Highlight Galeri Video & Foto Terbaru right at the top */}
-      {isPublic ? (
+      {/* Hero Banner: Visible to all users; action buttons shown only for Admin / Coach */}
+      <section className="relative rounded-2xl overflow-hidden bg-[#0F172A] min-h-[220px] sm:min-h-[250px] flex items-end shadow-sm">
+        <img
+          src={HERO_BANNER_IMAGE}
+          alt="Latihan basket Semen Indonesia Basketball Academy"
+          className="absolute inset-0 w-full h-full object-cover object-center"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/95 via-[#0F172A]/75 to-[#0F172A]/25" />
+        <div className="relative z-10 p-6 sm:p-8 max-w-2xl space-y-3">
+          <p className="text-xs font-bold tracking-widest text-[#FB923C]">
+            WELCOME TO SIBC
+          </p>
+          <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight text-balance">
+            Developing Future Champions
+          </h2>
+          <p className="text-sm text-slate-200 font-medium">
+            Performance · Discipline · Teamwork
+          </p>
+          {!isPublic && (
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigate({ page: 'coach-input' })}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                Mulai Input Coach
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate({ page: 'report-card' })}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-semibold backdrop-blur-xs transition-colors whitespace-nowrap"
+              >
+                Lihat Raport A4
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* PUBLIC MODE: Highlight Galeri Video & Foto Terbaru */}
+      {isPublic && (
         <section className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -482,50 +522,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             ))}
           </div>
         </section>
-      ) : (
-        /* ADMIN / COACH MODE: Hero Banner */
-        <section className="relative rounded-2xl overflow-hidden bg-[#0F172A] min-h-[220px] sm:min-h-[250px] flex items-end shadow-sm">
-          <img
-            src={HERO_BANNER_IMAGE}
-            alt="Latihan basket Semen Indonesia Basketball Academy"
-            className="absolute inset-0 w-full h-full object-cover object-center"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/95 via-[#0F172A]/75 to-[#0F172A]/25" />
-          <div className="relative z-10 p-6 sm:p-8 max-w-2xl space-y-3">
-            <p className="text-xs font-bold tracking-widest text-[#FB923C]">
-              WELCOME TO SIBC
-            </p>
-            <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight text-balance">
-              Developing Future Champions
-            </h2>
-            <p className="text-sm text-slate-200 font-medium">
-              Performance · Discipline · Teamwork
-            </p>
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onNavigate({ page: 'coach-input' })}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
-              >
-                Mulai Input Coach
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ page: 'report-card' })}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-semibold backdrop-blur-xs transition-colors whitespace-nowrap"
-              >
-                Lihat Raport A4
-              </button>
-            </div>
-          </div>
-        </section>
       )}
 
-      {/* KPI Cards: 3 public cards for Umum, 4 cards (including Report Progress) for Admin/Coach */}
+      {/* KPI Cards: 2 balanced public cards for Umum, 4 cards (including Attendance & Report Progress) for Admin/Coach */}
       <section
         className={`grid grid-cols-1 sm:grid-cols-2 ${
-          isPublic ? 'xl:grid-cols-3' : 'xl:grid-cols-4'
+          isPublic ? 'lg:grid-cols-2' : 'xl:grid-cols-4'
         } gap-4`}
       >
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-3">
@@ -562,22 +564,24 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              Rata-rata Kehadiran
-            </span>
-            <CalendarCheck2 className="w-5 h-5 text-[#EA580C]" />
+        {!isPublic && (
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">
+                Rata-rata Kehadiran
+              </span>
+              <CalendarCheck2 className="w-5 h-5 text-[#EA580C]" />
+            </div>
+            <div>
+              <p className="text-3xl font-extrabold text-slate-900 tabular-nums">
+                {kpis.avgAttendance}%
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                {selectedQuarter} · {selectedYear}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-3xl font-extrabold text-slate-900 tabular-nums">
-              {kpis.avgAttendance}%
-            </p>
-            <p className="text-xs text-slate-500 mt-1">
-              {selectedQuarter} · {selectedYear}
-            </p>
-          </div>
-        </div>
+        )}
 
         {!isPublic && (
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-3">
@@ -704,8 +708,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         )}
       </section>
 
-      {/* Public-Safe Charts Row */}
-      <section className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      {/* Charts Row: Distribution is public; Attendance chart is Staff-only */}
+      <section
+        className={`grid grid-cols-1 ${isPublic ? '' : 'xl:grid-cols-2'} gap-6`}
+      >
         {/* Stacked Bar Chart: Putra vs Putri per KU */}
         <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
           <div className="mb-4">
@@ -746,60 +752,62 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </div>
 
-        {/* Attendance per KU */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
-          <div className="mb-4">
-            <h3 className="text-base font-bold text-slate-900">
-              Rata-rata Kehadiran per KU ({selectedQuarter} · {selectedYear})
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Garis putus-putus menandai standar kehadiran latihan akademi 75%
-            </p>
+        {/* Attendance per KU (Staff Only) */}
+        {!isPublic && (
+          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
+            <div className="mb-4">
+              <h3 className="text-base font-bold text-slate-900">
+                Rata-rata Kehadiran per KU ({selectedQuarter} · {selectedYear})
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Garis putus-putus menandai standar kehadiran latihan akademi 75%
+              </p>
+            </div>
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={attendancePerKu} barSize={26}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis
+                    dataKey="ku"
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    axisLine={{ stroke: '#CBD5E1' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    tickFormatter={(v) => `${v}%`}
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    formatter={(value) => [`${value}%`, 'Rata-rata Hadir']}
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: '1px solid #E2E8F0',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <ReferenceLine y={75} stroke="#DC2626" strokeDasharray="4 4" />
+                  <Bar dataKey="hadir" radius={[6, 6, 0, 0]}>
+                    {attendancePerKu.map((entry) => (
+                      <Cell
+                        key={entry.ku}
+                        fill={
+                          entry.hadir === 0
+                            ? '#CBD5E1'
+                            : entry.hadir < 75
+                            ? '#DC2626'
+                            : '#EA580C'
+                        }
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={attendancePerKu} barSize={26}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis
-                  dataKey="ku"
-                  tick={{ fontSize: 11, fill: '#475569' }}
-                  axisLine={{ stroke: '#CBD5E1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  domain={[0, 100]}
-                  tickFormatter={(v) => `${v}%`}
-                  tick={{ fontSize: 11, fill: '#475569' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  formatter={(value) => [`${value}%`, 'Rata-rata Hadir']}
-                  contentStyle={{
-                    borderRadius: '12px',
-                    border: '1px solid #E2E8F0',
-                    fontSize: '12px',
-                  }}
-                />
-                <ReferenceLine y={75} stroke="#DC2626" strokeDasharray="4 4" />
-                <Bar dataKey="hadir" radius={[6, 6, 0, 0]}>
-                  {attendancePerKu.map((entry) => (
-                    <Cell
-                      key={entry.ku}
-                      fill={
-                        entry.hadir === 0
-                          ? '#CBD5E1'
-                          : entry.hadir < 75
-                          ? '#DC2626'
-                          : '#EA580C'
-                      }
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        )}
       </section>
 
       {/* Staff-Only Bottom Row: Discipline Warnings & Recent Media */}
