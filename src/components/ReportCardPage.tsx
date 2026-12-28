@@ -1,0 +1,679 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import { ClipboardEdit, Printer } from 'lucide-react';
+import type {
+  Evaluation,
+  NavigationIntent,
+  Quarter,
+  Student,
+} from '../types';
+import { ACADEMIC_YEARS, QUARTERS } from '../types';
+import {
+  calculateBMI,
+  DEFAULT_ACADEMIC_YEAR,
+  DEFAULT_QUARTER,
+  formatIndonesianDate,
+  getAttendancePercent,
+  getAverageLevel,
+  getAverageScore,
+  getCategoryAverage,
+  getLevelStyle,
+  getScoreLevel,
+  getSemesterFromQuarter,
+  getTotalPoints,
+  makeEvaluationKey,
+  SKILL_CATEGORIES,
+} from '../utils/calculations';
+import { AcademyLogo } from './AcademyLogo';
+import { StudentBarcode } from './StudentBarcode';
+
+interface ReportCardPageProps {
+  students: Student[];
+  evaluations: Evaluation[];
+  onNavigate: (intent: NavigationIntent) => void;
+  initialStudentId?: string;
+  initialYear?: string;
+  initialQuarter?: Quarter;
+}
+
+const CategorySparkline: React.FC<{
+  values: (number | null)[];
+  activeQuarter: Quarter;
+}> = ({ values, activeQuarter }) => {
+  const width = 128;
+  const height = 46;
+  const padX = 14;
+  const padY = 10;
+  const usableW = width - padX * 2;
+  const usableH = height - padY * 2;
+
+  const points = values.map((v, i) => {
+    const x = padX + (usableW / 3) * i;
+    const y = v === null ? null : padY + usableH - (Math.max(0, Math.min(10, v)) / 10) * usableH;
+    return { x, y, v, q: QUARTERS[i] };
+  });
+
+  const validPoints = points.filter((p): p is { x: number; y: number; v: number; q: Quarter } => p.y !== null);
+  const polyline = validPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height + 12}`}
+      className="w-full max-w-[132px] h-auto mx-auto overflow-visible"
+      aria-label="Grafik tren Q1 hingga Q4"
+    >
+      {/* Subtle horizontal grid */}
+      <line x1={padX} y1={padY} x2={width - padX} y2={padY} stroke="#E2E8F0" strokeWidth="0.7" />
+      <line
+        x1={padX}
+        y1={padY + usableH / 2}
+        x2={width - padX}
+        y2={padY + usableH / 2}
+        stroke="#E2E8F0"
+        strokeWidth="0.7"
+        strokeDasharray="2 2"
+      />
+      <line
+        x1={padX}
+        y1={padY + usableH}
+        x2={width - padX}
+        y2={padY + usableH}
+        stroke="#CBD5E1"
+        strokeWidth="0.8"
+      />
+
+      {validPoints.length > 1 && (
+        <polyline
+          fill="none"
+          stroke="#0F172A"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={polyline}
+        />
+      )}
+
+      {points.map((p) => {
+        const isActive = p.q === activeQuarter;
+        return (
+          <g key={p.q}>
+            {p.y !== null && (
+              <>
+                <circle
+                  cx={p.x}
+                  cy={p.y}
+                  r={isActive ? 3.5 : 2.5}
+                  fill={isActive ? '#EA580C' : '#0F172A'}
+                  stroke="#FFFFFF"
+                  strokeWidth="1"
+                />
+                <text
+                  x={p.x}
+                  y={p.y - 5}
+                  textAnchor="middle"
+                  fontSize="7"
+                  fontWeight={isActive ? '700' : '500'}
+                  fill={isActive ? '#EA580C' : '#475569'}
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {p.v?.toFixed(1)}
+                </text>
+              </>
+            )}
+            <text
+              x={p.x}
+              y={height + 9}
+              textAnchor="middle"
+              fontSize="7.5"
+              fontWeight={isActive ? '700' : '500'}
+              fill={isActive ? '#EA580C' : '#64748B'}
+            >
+              {p.q}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+export const ReportCardPage: React.FC<ReportCardPageProps> = ({
+  students,
+  evaluations,
+  onNavigate,
+  initialStudentId,
+  initialYear,
+  initialQuarter,
+}) => {
+  const activeStudents = useMemo(
+    () => students.filter((s) => s.status_aktif === 'Aktif'),
+    [students]
+  );
+
+  const [selectedStudentId, setSelectedStudentId] = useState(
+    initialStudentId || activeStudents[0]?.nomor_id || students[0]?.nomor_id || ''
+  );
+  const [tahunAjaran, setTahunAjaran] = useState(initialYear || DEFAULT_ACADEMIC_YEAR);
+  const [quarter, setQuarter] = useState<Quarter>(initialQuarter || DEFAULT_QUARTER);
+
+  useEffect(() => {
+    if (initialStudentId) setSelectedStudentId(initialStudentId);
+    if (initialYear) setTahunAjaran(initialYear);
+    if (initialQuarter) setQuarter(initialQuarter);
+  }, [initialStudentId, initialYear, initialQuarter]);
+
+  const student = useMemo(
+    () => students.find((s) => s.nomor_id === selectedStudentId) || activeStudents[0] || null,
+    [students, activeStudents, selectedStudentId]
+  );
+
+  const evalByKey = useMemo(() => {
+    const map = new Map<string, Evaluation>();
+    evaluations.forEach((e) => map.set(e.unique_key, e));
+    return map;
+  }, [evaluations]);
+
+  const currentEval = useMemo(() => {
+    if (!student) return undefined;
+    return evalByKey.get(makeEvaluationKey(student.nomor_id, tahunAjaran, quarter));
+  }, [student, evalByKey, tahunAjaran, quarter]);
+
+  const quarterEvals = useMemo(() => {
+    if (!student) return QUARTERS.map(() => undefined);
+    return QUARTERS.map((q) =>
+      evalByKey.get(makeEvaluationKey(student.nomor_id, tahunAjaran, q))
+    );
+  }, [student, evalByKey, tahunAjaran]);
+
+  const totalPoints = currentEval ? getTotalPoints(currentEval) : 0;
+  const avgScore = currentEval ? getAverageScore(currentEval) : 0;
+  const overallLevel = currentEval ? getAverageLevel(avgScore) : 'BEGINNER';
+  const overallStyle = getLevelStyle(overallLevel);
+  const attendancePct = currentEval
+    ? getAttendancePercent(currentEval.jumlah_hadir, currentEval.jumlah_jadwal)
+    : 0;
+  const bmi = currentEval
+    ? calculateBMI(currentEval.tinggi_cm, currentEval.berat_kg)
+    : calculateBMI(0, 0);
+
+  const bmiMarkerPct = useMemo(() => {
+    if (!bmi.value) return 50;
+    // Map BMI 12..30 to 0..100%
+    return Math.max(4, Math.min(96, ((bmi.value - 12) / 18) * 100));
+  }, [bmi.value]);
+
+  return (
+    <div className="space-y-5">
+      {/* Selector Bar (hidden on print) */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex flex-col lg:flex-row lg:items-end justify-between gap-4 no-print">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Pilih Siswa
+            </label>
+            <select
+              value={selectedStudentId}
+              onChange={(e) => setSelectedStudentId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-medium focus:outline-none focus:border-[#EA580C]"
+            >
+              {students.map((s) => (
+                <option key={s.id} value={s.nomor_id}>
+                  {s.nama} — {s.nomor_id} ({s.kelompok})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Tahun Ajaran
+            </label>
+            <select
+              value={tahunAjaran}
+              onChange={(e) => setTahunAjaran(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-medium focus:outline-none focus:border-[#EA580C]"
+            >
+              {ACADEMIC_YEARS.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Quarter
+            </label>
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100">
+              {QUARTERS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setQuarter(q)}
+                  className={`py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    quarter === q
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {student && (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate({
+                  page: 'coach-input',
+                  studentNomorId: student.nomor_id,
+                  quarter,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <ClipboardEdit className="w-4 h-4" />
+              Edit Nilai
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold transition-colors shadow-sm whitespace-nowrap"
+          >
+            <Printer className="w-4 h-4" />
+            Cetak PDF (A4)
+          </button>
+        </div>
+      </div>
+
+      {/* A4 Printable Sheet */}
+      {!student ? (
+        <div className="bg-white rounded-2xl p-10 text-center text-sm text-slate-500">
+          Data siswa belum tersedia.
+        </div>
+      ) : (
+        <article className="print-only-sheet max-w-[210mm] mx-auto bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden text-slate-900">
+          {/* Official Header Kop */}
+          <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <AcademyLogo size="lg" variant="shield" />
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold tracking-[0.2em] text-[#FB923C]">
+                  OFFICIAL STUDENT PROGRESS REPORT
+                </p>
+                <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
+                  SEMEN INDONESIA BASKETBALL ACADEMY
+                </h2>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  Tahun Ajaran {tahunAjaran} · Quarter {quarter} (
+                  {getSemesterFromQuarter(quarter)})
+                </p>
+              </div>
+            </div>
+            <div className="bg-white p-1.5 rounded-xl shrink-0">
+              <QRCodeSVG
+                value={`SIBC:${student.nomor_id}|${tahunAjaran}|${quarter}`}
+                size={64}
+                level="M"
+                fgColor="#0F172A"
+              />
+            </div>
+          </div>
+          <div className="h-1.5 bg-[#EA580C]" />
+
+          <div className="p-5 sm:p-6 space-y-5">
+            {/* Biodata + Barcode Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center border border-slate-200 rounded-xl p-3.5 bg-slate-50/70">
+              <div className="sm:col-span-8 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
+                <div>
+                  <p className="text-[10px] text-slate-500">Nomor ID</p>
+                  <p className="font-mono font-bold text-slate-900 tabular-nums">
+                    {student.nomor_id}
+                  </p>
+                </div>
+                <div className="sm:col-span-2">
+                  <p className="text-[10px] text-slate-500">Nama Lengkap</p>
+                  <p className="font-bold text-slate-900">{student.nama}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-500">No. Punggung / Umur</p>
+                  <p className="font-semibold text-slate-800 tabular-nums">
+                    #{student.nomor_punggung} · {student.umur} th ({student.tahun_kelahiran})
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-500">Kelompok (KU)</p>
+                  <p className="font-bold text-[#EA580C]">
+                    {student.kelompok} ({student.gender})
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-500">Absensi / Terlambat</p>
+                  <p className="font-semibold text-slate-800 tabular-nums">
+                    {currentEval
+                      ? `${currentEval.jumlah_hadir}/${currentEval.jumlah_jadwal} (${attendancePct}%) · ${currentEval.keterlambatan}x`
+                      : 'Belum dinilai'}
+                  </p>
+                </div>
+              </div>
+              <div className="sm:col-span-4 flex justify-center sm:justify-end sm:border-l sm:border-slate-200 sm:pl-4">
+                <StudentBarcode
+                  value={student.nomor_id}
+                  height={34}
+                  width={1.35}
+                  fontSize={9}
+                />
+              </div>
+            </div>
+
+            {!currentEval && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 font-medium no-print">
+                Evaluasi untuk <strong>{student.nama}</strong> pada{' '}
+                <strong>
+                  {tahunAjaran} ({quarter})
+                </strong>{' '}
+                belum diisi. Klik <em>Edit Nilai</em> untuk menginput skor.
+              </div>
+            )}
+
+            {/* Main Course Table + Horizontal Colored Bars + Sparkline */}
+            <div className="overflow-x-auto border border-slate-300 rounded-xl">
+              <table className="w-full border-collapse text-[11px]">
+                <thead>
+                  <tr className="bg-[#0F172A] text-white">
+                    <th
+                      colSpan={2}
+                      className="py-2 px-3 text-left font-bold tracking-wider border-r border-slate-700"
+                    >
+                      COURSE
+                    </th>
+                    <th
+                      colSpan={5}
+                      className="py-1.5 px-2 text-center font-bold tracking-wider border-r border-slate-700"
+                    >
+                      SKILL ASSESSMENT LEVEL (0 – 10)
+                    </th>
+                    <th className="py-2 px-2 text-center font-bold tracking-wider w-36">
+                      Q1 → Q4
+                    </th>
+                  </tr>
+                  <tr className="bg-slate-100 text-[9px] font-bold text-slate-600 border-b border-slate-300">
+                    <th className="py-1.5 px-2 text-left w-20 border-r border-slate-200">
+                      KATEGORI
+                    </th>
+                    <th className="py-1.5 px-2 text-left w-28 border-r border-slate-300">
+                      SUB-ITEM
+                    </th>
+                    <th className="py-1 px-1 text-center w-[10%] border-r border-slate-200">
+                      BEGINNER
+                    </th>
+                    <th className="py-1 px-1 text-center w-[10%] border-r border-slate-200">
+                      BASIC
+                    </th>
+                    <th className="py-1 px-1 text-center w-[10%] border-r border-slate-200">
+                      INTERMED
+                    </th>
+                    <th className="py-1 px-1 text-center w-[10%] border-r border-slate-200">
+                      ADVANCE
+                    </th>
+                    <th className="py-1 px-1 text-center w-[10%] border-r border-slate-300">
+                      EXPERT
+                    </th>
+                    <th className="py-1 px-2 text-center">PROGRESS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SKILL_CATEGORIES.map((category) => {
+                    const sparkValues = quarterEvals.map((ev) =>
+                      ev ? getCategoryAverage(ev, category.id) : null
+                    );
+                    return category.params.map((param, pIdx) => {
+                      const score = currentEval ? currentEval[param.key] : 0;
+                      const level = getScoreLevel(score);
+                      const style = getLevelStyle(level);
+                      const pct = Math.max(0, Math.min(100, score * 10));
+                      return (
+                        <tr
+                          key={param.key}
+                          className={`border-b border-slate-200 ${
+                            pIdx === 0 ? 'border-t border-t-slate-300' : ''
+                          }`}
+                        >
+                          {pIdx === 0 && (
+                            <td
+                              rowSpan={category.params.length}
+                              className="py-1.5 px-2 font-extrabold text-[10px] tracking-wider text-slate-900 bg-slate-50 border-r border-slate-200 align-middle"
+                            >
+                              {category.label}
+                            </td>
+                          )}
+                          <td className="py-1.5 px-2 font-medium text-slate-800 border-r border-slate-300 whitespace-nowrap">
+                            {param.shortLabel}
+                          </td>
+                          <td
+                            colSpan={5}
+                            className="py-1.5 px-2 border-r border-slate-300 relative"
+                          >
+                            {/* 5 background zone dividers */}
+                            <div className="relative h-4 rounded-sm bg-slate-100 overflow-hidden flex items-center">
+                              <div className="absolute inset-0 grid grid-cols-5 pointer-events-none">
+                                <div className="border-r border-white/80" />
+                                <div className="border-r border-white/80" />
+                                <div className="border-r border-white/80" />
+                                <div className="border-r border-white/80" />
+                                <div />
+                              </div>
+                              {currentEval && (
+                                <div
+                                  className="h-full rounded-r-sm transition-all duration-300 flex items-center justify-end pr-1.5"
+                                  style={{
+                                    width: `${pct}%`,
+                                    backgroundColor: style.hex,
+                                  }}
+                                >
+                                  {score >= 2 && (
+                                    <span className="text-[9px] font-mono font-bold text-white leading-none">
+                                      {score}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {currentEval && score < 2 && (
+                                <span className="ml-1.5 text-[9px] font-mono font-bold text-slate-700">
+                                  {score}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          {pIdx === 0 && (
+                            <td
+                              rowSpan={category.params.length}
+                              className="py-1.5 px-2 align-middle bg-white"
+                            >
+                              <CategorySparkline
+                                values={sparkValues}
+                                activeQuarter={quarter}
+                              />
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    });
+                  })}
+                  {/* Overall Skill Category Row */}
+                  <tr className="bg-slate-900 text-white">
+                    <td
+                      colSpan={2}
+                      className="py-2.5 px-3 font-extrabold tracking-wider text-xs border-r border-slate-700"
+                    >
+                      SKILL CATEGORY
+                    </td>
+                    <td colSpan={6} className="py-2.5 px-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className="px-2.5 py-0.5 rounded-md text-xs font-extrabold text-white"
+                          style={{
+                            backgroundColor: currentEval ? overallStyle.hex : '#475569',
+                          }}
+                        >
+                          {currentEval
+                            ? `${overallLevel} (${totalPoints}/150 Poin)`
+                            : 'BELUM TERSEDIA'}
+                        </span>
+                        {currentEval && (
+                          <span className="font-mono text-[11px] text-slate-300 tabular-nums">
+                            Rata-rata: {avgScore.toFixed(2)} / 10.00
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Nutrition & Character Development */}
+            <div className="space-y-2.5 print-break-avoid">
+              <h3 className="text-xs font-extrabold tracking-widest text-white bg-[#0F172A] px-3.5 py-2 rounded-lg">
+                NUTRITION AND CHARACTER DEVELOPMENT
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                {/* Left: Grafik Nutrition & Athlete Illustration */}
+                <div className="sm:col-span-5 border border-slate-200 rounded-xl p-3.5 bg-slate-50/70 flex flex-col justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    {/* Clean Athlete Silhouette SVG */}
+                    <div className="w-16 h-24 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                      <svg
+                        viewBox="0 0 64 96"
+                        className="w-14 h-20"
+                        aria-hidden="true"
+                      >
+                        <circle cx="32" cy="14" r="8" fill="#0F172A" />
+                        <path
+                          d="M20 28c0-3 3-5 12-5s12 2 12 5l2 24H18l2-24z"
+                          fill="#EA580C"
+                        />
+                        <path
+                          d="M19 30l-9 18 5 3 7-14M45 30l9 18-5 3-7-14"
+                          fill="#0F172A"
+                        />
+                        <path d="M21 52h10l-2 36h-7l-1-36zM33 52h10l-1 36h-7l-2-36z" fill="#0F172A" />
+                        <circle cx="52" cy="54" r="6" fill="#EA580C" stroke="#0F172A" strokeWidth="1.2" />
+                      </svg>
+                    </div>
+                    <div className="space-y-1.5 text-xs flex-1">
+                      <p className="text-[10px] font-bold tracking-wider text-slate-500">
+                        GRAFIK NUTRITION
+                      </p>
+                      <div className="flex justify-between border-b border-slate-200 pb-1">
+                        <span className="text-slate-600">Tinggi Badan</span>
+                        <strong className="font-mono tabular-nums">
+                          {currentEval?.tinggi_cm || '-'} Cm
+                        </strong>
+                      </div>
+                      <div className="flex justify-between border-b border-slate-200 pb-1">
+                        <span className="text-slate-600">Berat Badan</span>
+                        <strong className="font-mono tabular-nums">
+                          {currentEval?.berat_kg || '-'} Kg
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600">BMI</span>
+                        <strong className={`font-mono tabular-nums ${bmi.colorClass}`}>
+                          {bmi.value || '-'} ({bmi.label})
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* BMI Horizontal Scale */}
+                  <div>
+                    <div className="relative h-2 rounded-full overflow-hidden flex">
+                      <div className="w-[25%] bg-amber-400" />
+                      <div className="w-[38%] bg-emerald-500" />
+                      <div className="w-[37%] bg-orange-500" />
+                      {bmi.value > 0 && (
+                        <div
+                          className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-slate-900 border-2 border-white shadow"
+                          style={{ left: `calc(${bmiMarkerPct}% - 5px)` }}
+                        />
+                      )}
+                    </div>
+                    <div className="flex justify-between text-[9px] text-slate-400 mt-1">
+                      <span>Under</span>
+                      <span>Ideal (16.5–22.9)</span>
+                      <span>Over</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right: Nutrition & Character Boxes */}
+                <div className="sm:col-span-7 space-y-2.5">
+                  <div className="border border-slate-200 rounded-xl p-3 bg-white">
+                    <p className="text-[10px] font-extrabold tracking-wider text-[#EA580C] mb-1">
+                      NUTRITION
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-slate-700">
+                      {bmi.guidance}
+                    </p>
+                  </div>
+                  <div className="border border-slate-200 rounded-xl p-3 bg-white">
+                    <p className="text-[10px] font-extrabold tracking-wider text-slate-900 mb-1">
+                      CHARACTER
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-slate-700">
+                      {currentEval?.catatan_coach ||
+                        'Belum ada catatan karakter khusus dari pelatih untuk quarter ini.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Signatures */}
+            <div className="pt-4 grid grid-cols-2 gap-8 text-center text-xs print-break-avoid">
+              <div className="space-y-12">
+                <div>
+                  <p className="text-[11px] text-slate-500">Mengetahui,</p>
+                  <p className="font-bold text-slate-900">Head Coach</p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-900 border-t border-slate-400 inline-block px-6 pt-1.5 min-w-[180px]">
+                    {currentEval?.coach_name || '________________________'}
+                  </p>
+                  <p className="text-[10px] text-slate-500">SIBC / SIBA Academy</p>
+                </div>
+              </div>
+
+              <div className="space-y-12">
+                <div>
+                  <p className="text-[11px] text-slate-500">
+                    Gresik,{' '}
+                    {formatIndonesianDate(
+                      currentEval?.updated_at || new Date().toISOString()
+                    )}
+                  </p>
+                  <p className="font-bold text-slate-900">
+                    Management / Koordinator
+                  </p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-900 border-t border-slate-400 inline-block px-6 pt-1.5 min-w-[180px]">
+                    Koordinator SIBC Academy
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    Semen Indonesia Basketball Academy
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,107 @@
+﻿no,nomor_id,nomor_punggung,nama,tahun_kelahiran,umur,gender,kelompok,kelompok_awal,status_aktif,catatan_data
+1,09000101,0001,Achmad Jenar Hasbi billah,2009,15,Putra,SIBA U16 PA,SIBC U14+ PA,Aktif,Siap pakai
+2,09000201,0002,Andika Rizky,2009,15,Putra,SIBA U16 PA,SIBC U14+ PA,Aktif,Siap pakai
+3,10000301,0003,Raissa Krishnanda,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+4,10000401,0004,M. Giovanny,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+5,10000501,0005,Fathir Fasha,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+6,10000601,0006,Samuel Gerardo,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+7,10000701,0007,Reizky Putra,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+8,10000801,0008,Ahmad Fadhil,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+9,12000901,0009,Michael Kent Hartono,2012,12,Putra,SIBA U12 PA,SIBC U14+ PA,Aktif,Siap pakai
+10,10001001,0010,Bernardus Nicholas,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+11,10001101,0011,Muhammad Farhan,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+12,10001201,0012,Arkarest Hugo Tristan,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+13,10001301,0013,Ilman,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+14,10001401,0014,xx1,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Draft/Placeholder,Perlu konfirmasi nama asli (placeholder)
+15,11001501,0015,Jeremy Jimmy,2011,13,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+16,11001601,0016,Adam Syah Athar,2011,13,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+17,10001701,0017,xx2,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Draft/Placeholder,Perlu konfirmasi nama asli (placeholder)
+18,10001801,0018,Rayga Daniswara,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+19,11001901,0019,xx3,2011,13,Putra,SIBA U14 PA,SIBC U14+ PA,Draft/Placeholder,Perlu konfirmasi nama asli (placeholder)
+20,10002001,0020,xx4,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Draft/Placeholder,Perlu konfirmasi nama asli (placeholder)
+21,10002101,0021,Kumara Widyadana,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+22,10002201,0022,Alvaro,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA,Aktif,Siap pakai
+23,09002302,0023,Zahra Intan Nuraini,2009,15,Putri,SIBA U16 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+24,10002402,0024,Kafka Elhazima,2010,14,Putri,SIBA U14 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+25,10002502,0025,Hazura Faradhiba Hani,2010,14,Putri,SIBA U14 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+26,10002602,0026,Dini Aufanur Veryady,2010,14,Putri,SIBA U14 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+27,10002702,0027,Ayu Mutiara Arda,2010,14,Putri,SIBA U14 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+28,11002802,0028,Aurelia Luvita,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+29,12002902,0029,Gioshelia Salika L,2012,12,Putri,SIBA U12 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+30,12003002,0030,Risqah Mutiara WS,2012,12,Putri,SIBA U12 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+31,11003102,0031,Khayyira Gelsi,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+32,11003202,0032,Maysha Tsabitta PS,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (A),Aktif,Siap pakai
+33,11003302,0033,Shazia,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (B),Aktif,Siap pakai
+34,11003402,0034,Cinta,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (B),Aktif,Siap pakai
+35,11003502,0035,Bilqis,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (B),Aktif,Siap pakai
+36,11003602,0036,Nabila,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (B),Aktif,Siap pakai
+37,11003702,0037,Syafa,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (B),Aktif,Siap pakai
+38,11003802,0038,Nayla,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (B),Aktif,Siap pakai
+39,11003902,0039,Ayla,2011,13,Putri,SIBA U14 PI,SIBC U14+ PI (B),Aktif,Siap pakai
+40,09004001,0040,Ali,2009,15,Putra,SIBA U16 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+41,09004101,0041,Andika Rizky,2009,15,Putra,SIBA U16 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+42,10004201,0042,Raissa Krishnanda,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+43,10004301,0043,M. Giovanny,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+44,10004401,0044,Ilman,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+45,10004501,0045,Samuel Gerardo,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+46,10004601,0046,Reizky Putra,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+47,10004701,0047,Ahmad Fadhil,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+48,12004801,0048,Michael Kent Hartono,2012,12,Putra,SIBA U12 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+49,10004901,0049,Bernardus Nicholas,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (A),Aktif,Siap pakai
+50,10005001,0050,Muhammad Farhan,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+51,10005101,0051,Arkarest Hugo Tristan,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+52,10005201,0052,Fathir Fasha,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+53,11005301,0053,Jeremy Jimmy,2011,13,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+54,11005401,0054,Adam Syah Athar,2011,13,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+55,10005501,0055,Danadyaksa Rayyan Putra,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+56,10005601,0056,Rayga Daniswara,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+57,11005701,0057,Nufail Rifqy Aditya,2011,13,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+58,10005801,0058,Kumara Widyadana,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+59,10005901,0059,Alvaro,2010,14,Putra,SIBA U14 PA,SIBC U14+ PA (B),Aktif,Siap pakai
+60,11006001,0060,Jeremy Jimmy S.,2011,13,Putra,SIBA U14 PA,SIBC U12+ PA,Aktif,Siap pakai
+61,11006101,0061,Adam Syah Athar P.,2011,13,Putra,SIBA U14 PA,SIBC U12+ PA,Aktif,Siap pakai
+62,11006201,0062,Nufail Rifqy Aditya,2011,13,Putra,SIBA U14 PA,SIBC U12+ PA,Aktif,Siap pakai
+63,12006301,0063,Michael Kent Hartono,2012,12,Putra,SIBA U12 PA,SIBC U12+ PA,Aktif,Siap pakai
+64,12006401,0064,Greogorius Kenzi Radityo,2012,12,Putra,SIBA U12 PA,SIBC U12+ PA,Aktif,Siap pakai
+65,12006501,0065,Benedictus Xavier SC,2012,12,Putra,SIBA U12 PA,SIBC U12+ PA,Aktif,Siap pakai
+66,12006601,0066,Rava Ananda Pratam,2012,12,Putra,SIBA U12 PA,SIBC U12+ PA,Aktif,Siap pakai
+67,13006701,0067,Audriel Steven Siahaan,2013,11,Putra,SIBA U12 PA,SIBC U12+ PA,Aktif,Siap pakai
+68,13006801,0068,Winston Lucio Tjung,2013,11,Putra,SIBA U12 PA,SIBC U12+ PA,Aktif,Siap pakai
+69,13006901,0069,Bima Gibran Khalfani Mudja,2013,11,Putra,SIBA U12 PA,SIBC U12+ PA,Aktif,Siap pakai
+70,14007001,0070,Takashi Nathanael Wijaya,2014,10,Putra,SIBA U10 PA,SIBC U12+ PA,Aktif,Siap pakai
+71,13007101,0071,Johanes Julianto Liem,2013,11,Putra,SIBA U12 PA,SIBC U12+ PA,Aktif,Siap pakai
+72,11007202,0072,Khayyira Gelsi Calista,2011,13,Putri,SIBA U14 PI,SIBC U12+ PI,Aktif,Siap pakai
+73,11007302,0073,Aqila Fadiya Imtinan,2011,13,Putri,SIBA U14 PI,SIBC U12+ PI,Aktif,Siap pakai
+74,11007402,0074,Maysha shabitta PS,2011,13,Putri,SIBA U14 PI,SIBC U12+ PI,Aktif,Siap pakai
+75,12007502,0075,Risqah Mutiara WS,2012,12,Putri,SIBA U12 PI,SIBC U12+ PI,Aktif,Siap pakai
+76,12007602,0076,Gioshelia Salika Leksono,2012,12,Putri,SIBA U12 PI,SIBC U12+ PI,Aktif,Siap pakai
+77,12007702,0077,Carissa adzkiya Ramadhany,2012,12,Putri,SIBA U12 PI,SIBC U12+ PI,Aktif,Siap pakai
+78,12007802,0078,Bilqis Assyabiya Aish Salma,2012,12,Putri,SIBA U12 PI,SIBC U12+ PI,Aktif,Siap pakai
+79,13007902,0079,Arini Diina I.,2013,11,Putri,SIBA U12 PI,SIBC U12+ PI,Aktif,Siap pakai
+80,14008002,0080,Arisa Kamilia S.,2014,10,Putri,SIBA U10 PI,SIBC U12+ PI,Aktif,Siap pakai
+81,14008102,0081,Ainun,2014,10,Putri,SIBA U10 PI,SIBC U12+ PI,Aktif,Siap pakai
+82,13008202,0082,Naila,2013,11,Putri,SIBA U12 PI,SIBC U12+ PI,Aktif,Siap pakai
+83,13008301,0083,Audriel Steven Siahaan,2013,11,Putra,SIBA U12 PA,SIBC U10+ A,Aktif,Siap pakai
+84,13008401,0084,Winston Lucio Tjung,2013,11,Putra,SIBA U12 PA,SIBC U10+ A,Aktif,Siap pakai
+85,13008502,0085,Arini Diina Izzati,2013,11,Putri,SIBA U12 PI,SIBC U10+ A,Aktif,Siap pakai
+86,14008602,0086,Arisa Kamilia Syarif,2014,10,Putri,SIBA U10 PI,SIBC U10+ A,Aktif,Siap pakai
+87,14008701,0087,Joshua AS,2014,10,Putra,SIBA U10 PA,SIBC U10+ A,Aktif,Siap pakai
+88,14008801,0088,Takashi Nahtanael Wijaya,2014,10,Putra,SIBA U10 PA,SIBC U10+ A,Aktif,Siap pakai
+89,14008901,0089,Achmad Nuzulhaq Habibie A.,2014,10,Putra,SIBA U10 PA,SIBC U10+ A,Aktif,Siap pakai
+90,15009001,0090,Benedictus Gavin,2015,9,Putra,SIBA U10 PA,SIBC U10+ A,Aktif,Siap pakai
+91,15009101,0091,Aliando Kenzi Arya Saputra,2015,9,Putra,SIBA U10 PA,SIBC U10+ A,Aktif,Siap pakai
+92,15009201,0092,Ghaissan Putra Athallah,2015,9,Putra,SIBA U10 PA,SIBC U10+ A,Aktif,Siap pakai
+93,15009301,0093,Ilzam Fatsamma Firdaus,2015,9,Putra,SIBA U10 PA,SIBC U10+ A,Aktif,Siap pakai
+94,15009401,0094,Husqi Omar V.,2015,9,Putra,SIBA U10 PA,SIBC U10+ A,Aktif,Siap pakai
+95,13009501,0095,Farden,2013,11,Putra,SIBA U12 PA,SIBC U10+ B,Aktif,Siap pakai
+96,13009602,0096,Halwa,2013,11,Putri,SIBA U12 PI,SIBC U10+ B,Aktif,Siap pakai
+97,13009702,0097,Lala,2013,11,Putri,SIBA U12 PI,SIBC U10+ B,Aktif,Siap pakai
+98,13009802,0098,Nazhumi,2013,11,Putri,SIBA U12 PI,SIBC U10+ B,Aktif,Siap pakai
+99,14009901,0099,Akmal,2014,10,Putra,SIBA U10 PA,SIBC U10+ B,Aktif,Siap pakai
+100,14010002,0100,Naila,2014,10,Putri,SIBA U10 PI,SIBC U10+ B,Aktif,Siap pakai
+101,14010102,0101,Ainun,2014,10,Putri,SIBA U10 PI,SIBC U10+ B,Aktif,Siap pakai
+102,15010201,0102,Franklin,2015,9,Putra,SIBA U10 PA,SIBC U10+ B,Aktif,Siap pakai
+103,15010302,0103,Azarine,2015,9,Putri,SIBA U10 PI,SIBC U10+ B,Aktif,Siap pakai
+104,15010402,0104,Cecha,2015,9,Putri,SIBA U10 PI,SIBC U10+ B,Aktif,Siap pakai
+105,16010502,0105,Alisha,2016,8,Putri,SIBA U8 PI,SIBC U10+ B,Aktif,Siap pakai
+106,16010602,0106,Alesha,2016,8,Putri,SIBA U8 PI,SIBC U10+ B,Aktif,Siap pakai

@@ -1,0 +1,6 @@
+{
+  "name": "SIBC Academy — Basketball Management System",
+  "description": "Sistem administrasi, evaluasi keterampilan, absensi, raport A4, dan arsip digital Semen Indonesia Basketball Academy (SIBC / SIBA Academy).",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

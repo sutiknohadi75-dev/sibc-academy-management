@@ -1,0 +1,522 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Menu, ScanBarcode } from 'lucide-react';
+import type {
+  AttendanceLog,
+  AuthSession,
+  Evaluation,
+  GalleryTab,
+  MediaItem,
+  NavigationIntent,
+  NavPage,
+  Personnel,
+  Quarter,
+  Student,
+  StudentDocument,
+  StudentPhotoMap,
+  TrainingSchedule,
+  TuitionPayment,
+} from './types';
+import { academyService } from './services/academyService';
+import { AcademyLogo } from './components/AcademyLogo';
+import { ArchivePage } from './components/ArchivePage';
+import { BarcodeAttendancePage } from './components/BarcodeAttendancePage';
+import { BarcodeLoginModal } from './components/BarcodeLoginModal';
+import { BottomNav } from './components/BottomNav';
+import { CoachInputPage } from './components/CoachInputPage';
+import { CoachSchedulePage } from './components/CoachSchedulePage';
+import { DatabasePage } from './components/DatabasePage';
+import { GallerySchedulePage } from './components/GallerySchedulePage';
+import { KuEvaluationPage } from './components/KuEvaluationPage';
+import { OverviewPage } from './components/OverviewPage';
+import { PersonnelPage } from './components/PersonnelPage';
+import { ReportCardPage } from './components/ReportCardPage';
+import { PUBLIC_PAGES, Sidebar } from './components/Sidebar';
+import { Toast, type ToastMessage } from './components/Toast';
+import { TuitionPage } from './components/TuitionPage';
+
+const PAGE_META: Record<NavPage, { title: string; breadcrumb: string }> = {
+  overview: { title: 'Overview & Dashboard', breadcrumb: 'Overview' },
+  'coach-input': { title: 'Input Coach (Raport & Absen)', breadcrumb: 'Input Coach' },
+  'ku-evaluation': { title: 'Evaluasi & Perbandingan per KU', breadcrumb: 'Evaluasi per KU' },
+  'barcode-attendance': { title: 'Absensi Barcode Harian', breadcrumb: 'Absensi Barcode' },
+  database: { title: 'Database & Search Siswa', breadcrumb: 'Database Siswa' },
+  tuition: { title: 'Iuran Siswa & Tunggakan', breadcrumb: 'Iuran Siswa' },
+  archive: { title: 'Arsip Dokumen Siswa', breadcrumb: 'Arsip Dokumen' },
+  'report-card': { title: 'Raport Siswa (Siap Cetak A4)', breadcrumb: 'Raport Siswa' },
+  gallery: { title: 'Galeri Media & Jadwal', breadcrumb: 'Galeri & Jadwal' },
+  'coach-schedule': { title: 'Jadwal Pelatih (Coach)', breadcrumb: 'Jadwal Pelatih' },
+  personnel: { title: 'Kelola Personil (Admin & Coach)', breadcrumb: 'Kelola Personil' },
+};
+
+export function App() {
+  const [initial] = useState(() => academyService.loadAll());
+  const [students, setStudents] = useState<Student[]>(initial.students);
+  const [studentPhotos, setStudentPhotos] = useState<StudentPhotoMap>(
+    initial.studentPhotos
+  );
+  const [evaluations, setEvaluations] = useState<Evaluation[]>(initial.evaluations);
+  const [documents, setDocuments] = useState<StudentDocument[]>(initial.documents);
+  const [media, setMedia] = useState<MediaItem[]>(initial.media);
+  const [schedules, setSchedules] = useState<TrainingSchedule[]>(initial.schedules);
+  const [personnel, setPersonnel] = useState<Personnel[]>(initial.personnel);
+  const [payments, setPayments] = useState<TuitionPayment[]>(initial.payments);
+  const [attendanceLogs, setAttendanceLogs] = useState<AttendanceLog[]>(
+    initial.attendanceLogs
+  );
+
+  const [authSession, setAuthSession] = useState<AuthSession>(() =>
+    academyService.getAuthSession()
+  );
+  const [coachName, setCoachName] = useState<string>(() => academyService.getCoachName());
+  const [activePage, setActivePage] = useState<NavPage>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginPromptReason, setLoginPromptReason] = useState<string | undefined>();
+
+  // Cross-page navigation focus state
+  const [focusStudentId, setFocusStudentId] = useState<string | undefined>();
+  const [focusDocId, setFocusDocId] = useState<string | undefined>();
+  const [focusYear, setFocusYear] = useState<string | undefined>();
+  const [focusQuarter, setFocusQuarter] = useState<Quarter | undefined>();
+  const [focusGalleryTab, setFocusGalleryTab] = useState<GalleryTab | undefined>();
+
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const role = authSession.role;
+  const isStaff = role === 'Admin' || role === 'Coach';
+
+  // Persist changes to localStorage
+  useEffect(() => academyService.saveStudents(students), [students]);
+  useEffect(() => academyService.saveStudentPhotos(studentPhotos), [studentPhotos]);
+  useEffect(() => academyService.saveEvaluations(evaluations), [evaluations]);
+  useEffect(() => academyService.saveDocuments(documents), [documents]);
+  useEffect(() => academyService.saveMedia(media), [media]);
+  useEffect(() => academyService.saveSchedules(schedules), [schedules]);
+  useEffect(() => academyService.savePersonnel(personnel), [personnel]);
+  useEffect(() => academyService.savePayments(payments), [payments]);
+  useEffect(() => academyService.saveAttendanceLogs(attendanceLogs), [attendanceLogs]);
+  useEffect(() => academyService.setAuthSession(authSession), [authSession]);
+  useEffect(() => academyService.setCoachName(coachName), [coachName]);
+
+  // Guard: if role reverts to Umum while on a staff-only page, bounce to overview
+  useEffect(() => {
+    if (!isStaff && !PUBLIC_PAGES.includes(activePage)) {
+      setActivePage('overview');
+    }
+  }, [isStaff, activePage]);
+
+  const notify = useCallback((text: string, type: 'success' | 'error' = 'success') => {
+    const id = String(Date.now());
+    setToast({ id, text, type });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, 3600);
+  }, []);
+
+  const openLoginModal = useCallback((reason?: string) => {
+    setLoginPromptReason(reason);
+    setLoginModalOpen(true);
+  }, []);
+
+  const handleLockedMenuClick = useCallback(
+    (_label: string) => {
+      const msg = 'Menu ini khusus Admin & Coach. Silakan masuk dengan barcode.';
+      notify(msg, 'error');
+      openLoginModal(msg);
+    },
+    [notify, openLoginModal]
+  );
+
+  const handleLoginSuccess = useCallback(
+    (person: Personnel) => {
+      setAuthSession({ role: person.role, personnel: person });
+      if (person.role === 'Coach') {
+        setCoachName(person.nama);
+      }
+      setLoginModalOpen(false);
+      setLoginPromptReason(undefined);
+      notify(
+        `Selamat datang, ${person.nama} (${person.role}). Seluruh menu telah dibuka.`,
+        'success'
+      );
+    },
+    [notify]
+  );
+
+  const handleLogout = useCallback(() => {
+    setAuthSession({ role: 'Umum', personnel: null });
+    if (!PUBLIC_PAGES.includes(activePage)) {
+      setActivePage('overview');
+    }
+    notify('Berhasil logout. Anda kembali ke mode Pengguna Umum.', 'success');
+  }, [activePage, notify]);
+
+  const handleNavigate = useCallback(
+    (intent: NavigationIntent) => {
+      if (!isStaff && !PUBLIC_PAGES.includes(intent.page)) {
+        const label = PAGE_META[intent.page]?.breadcrumb || intent.page;
+        handleLockedMenuClick(label);
+        return;
+      }
+      setActivePage(intent.page);
+      setFocusStudentId(intent.studentNomorId);
+      setFocusDocId(intent.documentId);
+      setFocusYear(intent.tahunAjaran);
+      setFocusQuarter(intent.quarter);
+      setFocusGalleryTab(intent.galleryTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [isStaff, handleLockedMenuClick]
+  );
+
+  // Upsert evaluation by unique_key
+  const handleSaveEvaluation = useCallback((evaluation: Evaluation) => {
+    setEvaluations((prev) => {
+      const idx = prev.findIndex((e) => e.unique_key === evaluation.unique_key);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = evaluation;
+        return next;
+      }
+      return [...prev, evaluation];
+    });
+  }, []);
+
+  const handleAddStudent = useCallback((student: Student) => {
+    setStudents((prev) => [student, ...prev]);
+  }, []);
+
+  const handleUpdateStudent = useCallback((student: Student) => {
+    setStudents((prev) => prev.map((s) => (s.id === student.id ? student : s)));
+  }, []);
+
+  const handleDeleteStudent = useCallback((id: string) => {
+    setStudents((prev) => prev.filter((s) => s.id !== id));
+  }, []);
+
+  const handleSaveStudentPhoto = useCallback(
+    (nomorId: string, photoDataUrl: string | null) => {
+      setStudentPhotos((prev) => {
+        const next = { ...prev };
+        if (photoDataUrl) {
+          next[nomorId] = photoDataUrl;
+        } else {
+          delete next[nomorId];
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleImportStudents = useCallback((imported: Student[]) => {
+    setStudents((prev) => {
+      const map = new Map<string, Student>();
+      prev.forEach((s) => map.set(s.nomor_id, s));
+      imported.forEach((s) => map.set(s.nomor_id, s));
+      return Array.from(map.values());
+    });
+  }, []);
+
+  const handleAddDocument = useCallback((doc: StudentDocument) => {
+    setDocuments((prev) => [doc, ...prev]);
+  }, []);
+
+  const handleDeleteDocument = useCallback((id: string) => {
+    setDocuments((prev) => prev.filter((d) => d.id !== id));
+  }, []);
+
+  const handleAddMedia = useCallback((item: MediaItem) => {
+    setMedia((prev) => [item, ...prev]);
+  }, []);
+
+  const handleDeleteMedia = useCallback((id: string) => {
+    setMedia((prev) => prev.filter((m) => m.id !== id));
+  }, []);
+
+  const handleAddSchedule = useCallback((schedule: TrainingSchedule) => {
+    setSchedules((prev) => [...prev, schedule]);
+  }, []);
+
+  const handleDeleteSchedule = useCallback((id: string) => {
+    setSchedules((prev) => prev.filter((s) => s.id !== id));
+  }, []);
+
+  const handleAddPersonnel = useCallback((person: Personnel) => {
+    setPersonnel((prev) => [person, ...prev]);
+  }, []);
+
+  const handleDeletePersonnel = useCallback((id: string) => {
+    setPersonnel((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
+  const handleUpsertPayment = useCallback((payment: TuitionPayment) => {
+    setPayments((prev) => {
+      const idx = prev.findIndex((p) => p.unique_key === payment.unique_key);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = payment;
+        return next;
+      }
+      return [...prev, payment];
+    });
+  }, []);
+
+  const handleDeletePayment = useCallback((uniqueKey: string) => {
+    setPayments((prev) => prev.filter((p) => p.unique_key !== uniqueKey));
+  }, []);
+
+  const handleAddAttendanceLog = useCallback((log: AttendanceLog) => {
+    setAttendanceLogs((prev) => [log, ...prev]);
+  }, []);
+
+  const handleDeleteAttendanceLog = useCallback((id: string) => {
+    setAttendanceLogs((prev) => prev.filter((l) => l.id !== id));
+  }, []);
+
+  const meta = PAGE_META[activePage];
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex">
+      <Sidebar
+        activePage={activePage}
+        role={role}
+        activePersonnel={authSession.personnel}
+        onOpenLogin={openLoginModal}
+        onLogout={handleLogout}
+        onNavigate={handleNavigate}
+        onLockedMenuClick={handleLockedMenuClick}
+        students={students}
+        documents={documents}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex-1 min-w-0 lg:pl-72 flex flex-col min-h-screen">
+        {/* Mobile Top Bar */}
+        <header className="lg:hidden sticky top-0 z-20 h-14 bg-[#0F172A] text-white px-4 flex items-center justify-between border-b border-slate-800 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="p-2 -ml-2 rounded-lg text-slate-200 hover:bg-slate-800"
+              aria-label="Buka menu navigasi"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <AcademyLogo size="sm" />
+              <span className="text-sm font-extrabold tracking-wide truncate">
+                SIBC ACADEMY
+              </span>
+            </div>
+          </div>
+          {isStaff ? (
+            <span className="text-xs font-semibold text-white bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-lg shrink-0">
+              {role}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openLoginModal()}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] px-2.5 py-1.5 rounded-lg shrink-0"
+            >
+              <ScanBarcode className="w-3.5 h-3.5" />
+              Masuk
+            </button>
+          )}
+        </header>
+
+        {/* Main Viewport */}
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10">
+          {/* Content Header */}
+          <div className="flex items-start justify-between gap-4 mb-6 no-print">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+                {meta.title}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                SIBC Academy / {meta.breadcrumb}
+              </p>
+            </div>
+            {isStaff ? (
+              <div className="hidden sm:block text-right bg-white border border-slate-200/80 shadow-sm rounded-xl px-4 py-2 shrink-0">
+                <p className="text-xs font-bold text-slate-900">
+                  {authSession.personnel?.nama || role}
+                </p>
+                <p className="text-[11px] text-slate-500 font-mono">
+                  {role} · {authSession.personnel?.barcode_code}
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openLoginModal()}
+                className="hidden sm:inline-flex items-center gap-2 bg-white hover:bg-orange-50 border border-slate-200/80 hover:border-[#EA580C] shadow-sm rounded-xl px-4 py-2 text-xs font-semibold text-slate-800 transition-colors shrink-0 whitespace-nowrap"
+              >
+                <ScanBarcode className="w-4 h-4 text-[#EA580C]" />
+                Masuk Admin / Coach
+              </button>
+            )}
+          </div>
+
+          {activePage === 'overview' && (
+            <OverviewPage
+              students={students}
+              studentPhotos={studentPhotos}
+              evaluations={evaluations}
+              media={media}
+              role={role}
+              onNavigate={handleNavigate}
+              onOpenLogin={() => openLoginModal()}
+            />
+          )}
+
+          {activePage === 'coach-input' && isStaff && (
+            <CoachInputPage
+              students={students}
+              evaluations={evaluations}
+              coachName={coachName}
+              onCoachNameChange={setCoachName}
+              onSaveEvaluation={handleSaveEvaluation}
+              onNavigate={handleNavigate}
+              onNotify={notify}
+              initialStudentId={focusStudentId}
+              initialQuarter={focusQuarter}
+            />
+          )}
+
+          {activePage === 'ku-evaluation' && isStaff && (
+            <KuEvaluationPage
+              students={students}
+              evaluations={evaluations}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activePage === 'barcode-attendance' && isStaff && (
+            <BarcodeAttendancePage
+              students={students}
+              logs={attendanceLogs}
+              recorderName={
+                role === 'Admin'
+                  ? 'Administrator'
+                  : authSession.personnel?.nama || coachName || 'Coach'
+              }
+              onAddLog={handleAddAttendanceLog}
+              onDeleteLog={handleDeleteAttendanceLog}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'database' && isStaff && (
+            <DatabasePage
+              students={students}
+              studentPhotos={studentPhotos}
+              documents={documents}
+              role={role}
+              onAddStudent={handleAddStudent}
+              onUpdateStudent={handleUpdateStudent}
+              onDeleteStudent={handleDeleteStudent}
+              onSaveStudentPhoto={handleSaveStudentPhoto}
+              onImportStudents={handleImportStudents}
+              onNavigate={handleNavigate}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'archive' && isStaff && (
+            <ArchivePage
+              students={students}
+              documents={documents}
+              role={role}
+              onAddDocument={handleAddDocument}
+              onDeleteDocument={handleDeleteDocument}
+              onNavigate={handleNavigate}
+              onNotify={notify}
+              initialStudentId={focusStudentId}
+              initialDocumentId={focusDocId}
+            />
+          )}
+
+          {activePage === 'report-card' && isStaff && (
+            <ReportCardPage
+              students={students}
+              evaluations={evaluations}
+              onNavigate={handleNavigate}
+              initialStudentId={focusStudentId}
+              initialYear={focusYear}
+              initialQuarter={focusQuarter}
+            />
+          )}
+
+          {activePage === 'gallery' && (
+            <GallerySchedulePage
+              media={media}
+              schedules={schedules}
+              role={role}
+              coachName={coachName}
+              initialTab={focusGalleryTab}
+              onAddMedia={handleAddMedia}
+              onDeleteMedia={handleDeleteMedia}
+              onAddSchedule={handleAddSchedule}
+              onDeleteSchedule={handleDeleteSchedule}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'coach-schedule' && isStaff && (
+            <CoachSchedulePage
+              schedules={schedules}
+              personnel={personnel}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'tuition' && isStaff && (
+            <TuitionPage
+              students={students}
+              payments={payments}
+              actorName={authSession.personnel?.nama || role}
+              onUpsertPayment={handleUpsertPayment}
+              onDeletePayment={handleDeletePayment}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'personnel' && isStaff && (
+            <PersonnelPage
+              personnel={personnel}
+              activePersonnelId={authSession.personnel?.id || null}
+              onAddPersonnel={handleAddPersonnel}
+              onDeletePersonnel={handleDeletePersonnel}
+              onLoginAsPersonnel={handleLoginSuccess}
+              onNotify={notify}
+            />
+          )}
+        </main>
+      </div>
+
+      <BottomNav
+        activePage={activePage}
+        role={role}
+        onSelect={(page) => handleNavigate({ page })}
+        onOpenLogin={() => openLoginModal()}
+      />
+      <BarcodeLoginModal
+        open={loginModalOpen}
+        personnel={personnel}
+        promptReason={loginPromptReason}
+        onClose={() => {
+          setLoginModalOpen(false);
+          setLoginPromptReason(undefined);
+        }}
+        onSuccess={handleLoginSuccess}
+      />
+      <Toast toast={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+}
+
+export default App;
