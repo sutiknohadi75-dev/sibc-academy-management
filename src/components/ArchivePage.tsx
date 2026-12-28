@@ -20,6 +20,7 @@ import type {
 } from '../types';
 import { ACADEMIC_YEARS, AGE_GROUPS, DOCUMENT_TYPES } from '../types';
 import { DEFAULT_ACADEMIC_YEAR, formatIndonesianDate } from '../utils/calculations';
+import { getTodayWibIsoDate } from '../utils/wibTime';
 import { AcademyLogo } from './AcademyLogo';
 
 interface ArchivePageProps {
@@ -58,6 +59,7 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
   const [upType, setUpType] = useState<DocumentType>('Akta Kelahiran');
   const [upTitle, setUpTitle] = useState('');
   const [upYear, setUpYear] = useState(DEFAULT_ACADEMIC_YEAR);
+  const [upDate, setUpDate] = useState(() => getTodayWibIsoDate());
   const [upNote, setUpNote] = useState('');
   const [upFileUrl, setUpFileUrl] = useState('');
   const [upFileName, setUpFileName] = useState('');
@@ -164,6 +166,7 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
     setUpType(docType || 'Akta Kelahiran');
     setUpTitle('');
     setUpYear(DEFAULT_ACADEMIC_YEAR);
+    setUpDate(getTodayWibIsoDate());
     setUpNote('');
     setUpFileUrl('');
     setUpFileName('');
@@ -197,7 +200,7 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
       jenis_dokumen: upType,
       judul_dokumen: title,
       tahun_ajaran: upYear,
-      tanggal_upload: new Date().toISOString().slice(0, 10),
+      tanggal_upload: upDate || getTodayWibIsoDate(),
       file_url: upFileUrl,
       keterangan: upNote.trim() || 'Diunggah melalui portal administrasi SIBC Academy.',
     };
@@ -678,17 +681,31 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Judul Dokumen
-                </label>
-                <input
-                  type="text"
-                  value={upTitle}
-                  onChange={(e) => setUpTitle(e.target.value)}
-                  placeholder="Contoh: Piagam Juara 1 Kejurkab"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Judul Dokumen
+                  </label>
+                  <input
+                    type="text"
+                    value={upTitle}
+                    onChange={(e) => setUpTitle(e.target.value)}
+                    placeholder="Contoh: Piagam Juara 1 Kejurkab"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Tanggal Upload
+                  </label>
+                  <input
+                    type="date"
+                    value={upDate}
+                    onChange={(e) => setUpDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"
+                    required
+                  />
+                </div>
               </div>
 
               <div>

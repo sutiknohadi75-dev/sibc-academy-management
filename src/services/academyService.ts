@@ -11,7 +11,8 @@ import type {
   TuitionPayment,
 } from '../types';
 import {
-  createHistoricalEvaluations2024,
+  createActiveYearEvaluations,
+  createPreviousYearEvaluations,
   createSeedAttendanceLogs,
   createSeedDocuments,
   createSeedEvaluations,
@@ -21,8 +22,15 @@ import {
   SEED_SCHEDULES,
 } from '../data/seedData';
 import { SEED_STUDENTS } from '../data/seedStudents';
-
+import {
+  computeAge,
+  CURRENT_YEAR,
+  DEFAULT_ACADEMIC_YEAR,
+  DEFAULT_QUARTER,
+  PREV_ACADEMIC_YEAR,
+} from '../utils/calculations';
 import { formatFileSizeMb, LOCAL_VIDEO_MAX_BYTES } from '../utils/media';
+import { getTodayWibIsoDate } from '../utils/wibTime';
 
 const STORAGE_KEYS = {
   students: 'sibc_students_v1',
@@ -46,6 +54,7 @@ const LEGACY_LOCAL_AUTH_KEYS = ['sibc_role', 'sibc_auth_session_v2'] as const;
 
 export const SUPABASE_MEDIA_BUCKET = 'sibc-media';
 export const SUPABASE_MEDIA_TABLE = 'media_gallery';
+export const SUPABASE_TUITION_TABLE = 'tuition_payments';
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -94,8 +103,8 @@ function mapSupabaseMediaRow(row: SupabaseMediaRow): MediaItem {
     : 'Latihan Rutin';
   const url = row.url || '';
   const tanggalFallback = row.created_at
-    ? String(row.created_at).slice(0, 10)
-    : new Date().toISOString().slice(0, 10);
+    ? getTodayWibIsoDate(new Date(row.created_at))
+    : getTodayWibIsoDate();
 
   return {
     id: String(row.id),
@@ -161,12 +170,58 @@ function hydrateSchedules(stored: TrainingSchedule[]): TrainingSchedule[] {
   });
 }
 
-function hydrateHistoricalEvaluations(stored: Evaluation[]): Evaluation[] {
-  const hasPrevYear = stored.some((e) => e.tahun_ajaran === '2024-2025');
-  if (hasPrevYear) return stored;
-  const historical = createHistoricalEvaluations2024();
-  const merged = [...historical, ...stored];
+function hydrateStudentsAges(stored: Student[]): Student[] {
+  return stored.map((s) =>
+    typeof s.tahun_kelahiran === 'number' && s.tahun_kelahiran > 1990
+      ? { ...s, umur: computeAge(s.tahun_kelahiran, CURRENT_YEAR) }
+      : s
+  );
+}
+
+function hydrateEvaluations(stored: Evaluation[]): Evaluation[] {
+  const existingKeys = new Set(stored.map((e) => e.unique_key));
+  const additions: Evaluation[] = [];
+
+  const hasPrevYear = stored.some(
+    (e) => e.tahun_ajaran === PREV_ACADEMIC_YEAR && e.quarter === DEFAULT_QUARTER
+  );
+  if (!hasPrevYear) {
+    createPreviousYearEvaluations().forEach((ev) => {
+      if (!existingKeys.has(ev.unique_key)) {
+        existingKeys.add(ev.unique_key);
+        additions.push(ev);
+      }
+    });
+  }
+
+  const hasCurrentActiveQuarter = stored.some(
+    (e) => e.tahun_ajaran === DEFAULT_ACADEMIC_YEAR && e.quarter === DEFAULT_QUARTER
+  );
+  if (!hasCurrentActiveQuarter) {
+    createActiveYearEvaluations().forEach((ev) => {
+      if (!existingKeys.has(ev.unique_key)) {
+        existingKeys.add(ev.unique_key);
+        additions.push(ev);
+      }
+    });
+  }
+
+  if (additions.length === 0) return stored;
+  const merged = [...additions, ...stored];
   writeStorage(STORAGE_KEYS.evaluations, merged);
+  return merged;
+}
+
+function hydratePayments(stored: TuitionPayment[]): TuitionPayment[] {
+  const hasCurrentYear = stored.some((p) => p.tahun === CURRENT_YEAR);
+  if (hasCurrentYear) return stored;
+  const existingKeys = new Set(stored.map((p) => p.unique_key));
+  const currentYearPayments = createSeedPayments(CURRENT_YEAR).filter(
+    (p) => !existingKeys.has(p.unique_key)
+  );
+  if (currentYearPayments.length === 0) return stored;
+  const merged = [...currentYearPayments, ...stored];
+  writeStorage(STORAGE_KEYS.payments, merged);
   return merged;
 }
 
@@ -189,13 +244,14 @@ function hydrateEventMedia(stored: MediaItem[]): MediaItem[] {
  * - student photos in `sibc_student_photos_v1`
  * - payments in `sibc_payments`
  * - daily barcode attendance logs in `sibc_attendance_logs`
- * To connect to Supabase PostgreSQL + Storage, swap these methods with
- * `@supabase/supabase-js` calls targeting tables:
- * `students`, `student_photos`, `evaluations`, `student_documents`,
- * `media_gallery`, `schedules`, `personnel`, `tuition_payments`, `attendance_logs`.
+ * When VITE_DATA_PROVIDER=supabase is enabled, media_gallery syncs via REST + Supabase Realtime WebSocket.
  */
 export const academyService = {
   loadAll() {
+    const rawStudents = readStorage<Student[]>(
+      STORAGE_KEYS.students,
+      () => SEED_STUDENTS
+    );
     const rawSchedules = readStorage<TrainingSchedule[]>(
       STORAGE_KEYS.schedules,
       () => SEED_SCHEDULES
@@ -204,14 +260,18 @@ export const academyService = {
       STORAGE_KEYS.evaluations,
       createSeedEvaluations
     );
+    const rawPayments = readStorage<TuitionPayment[]>(
+      STORAGE_KEYS.payments,
+      createSeedPayments
+    );
     const rawMedia = readStorage<MediaItem[]>(STORAGE_KEYS.media, () => SEED_MEDIA);
     return {
-      students: readStorage<Student[]>(STORAGE_KEYS.students, () => SEED_STUDENTS),
+      students: hydrateStudentsAges(rawStudents),
       studentPhotos: readStorage<StudentPhotoMap>(
         STORAGE_KEYS.studentPhotos,
         () => ({})
       ),
-      evaluations: hydrateHistoricalEvaluations(rawEvaluations),
+      evaluations: hydrateEvaluations(rawEvaluations),
       documents: readStorage<StudentDocument[]>(
         STORAGE_KEYS.documents,
         createSeedDocuments
@@ -222,10 +282,7 @@ export const academyService = {
         STORAGE_KEYS.personnel,
         () => SEED_PERSONNEL
       ),
-      payments: readStorage<TuitionPayment[]>(
-        STORAGE_KEYS.payments,
-        createSeedPayments
-      ),
+      payments: hydratePayments(rawPayments),
       attendanceLogs: readStorage<AttendanceLog[]>(
         STORAGE_KEYS.attendanceLogs,
         createSeedAttendanceLogs
@@ -263,6 +320,42 @@ export const academyService = {
 
   savePayments(payments: TuitionPayment[]) {
     writeStorage(STORAGE_KEYS.payments, payments);
+  },
+
+  async upsertTuitionPayments(
+    records: TuitionPayment[]
+  ): Promise<{ syncedToSupabase: boolean }> {
+    if (!isSupabaseConfigured || records.length === 0) {
+      return { syncedToSupabase: false };
+    }
+
+    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TUITION_TABLE}?on_conflict=unique_key`;
+    const payload = records.map((r) => ({
+      unique_key: r.unique_key,
+      nomor_id: r.nomor_id,
+      bulan: r.bulan,
+      tahun: r.tahun,
+      nominal: r.nominal,
+      status: r.status,
+      metode: r.metode,
+      tanggal_bayar: r.tanggal_bayar,
+      catatan: r.catatan,
+      updated_by: r.updated_by ?? null,
+    }));
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: getSupabaseHeaders({
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        }),
+        body: JSON.stringify(payload),
+      });
+      return { syncedToSupabase: res.ok };
+    } catch {
+      return { syncedToSupabase: false };
+    }
   },
 
   saveAttendanceLogs(logs: AttendanceLog[]) {
@@ -480,6 +573,153 @@ export const academyService = {
 
     const dataUrl = await readFileAsDataUrl(file);
     return { url: dataUrl, storage: 'local' };
+  },
+
+  /**
+   * Subscribes to Supabase Realtime postgres_changes on `media_gallery` via WebSocket,
+   * paired with a resilient 15-second visible-tab periodic sync & visibilitychange refresh.
+   */
+  subscribeMediaGalleryRealtime(onSync: (items: MediaItem[]) => void): () => void {
+    if (!isSupabaseConfigured || typeof window === 'undefined') {
+      return () => undefined;
+    }
+
+    let disposed = false;
+    let ws: WebSocket | null = null;
+    let heartbeatTimer: number | null = null;
+    let reconnectTimer: number | null = null;
+    let debounceTimer: number | null = null;
+    let refCounter = 1;
+
+    const triggerSync = () => {
+      if (disposed) return;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        this.fetchMediaGallery()
+          .then((items) => {
+            if (!disposed && items) {
+              onSync(items);
+            }
+          })
+          .catch(() => {
+            // Silently ignore transient background sync errors
+          });
+      }, 250);
+    };
+
+    const connectRealtime = () => {
+      if (disposed) return;
+      try {
+        const wsOrigin = SUPABASE_URL.replace(/^http/i, 'ws');
+        const wsUrl = `${wsOrigin}/realtime/v1/websocket?apikey=${encodeURIComponent(
+          SUPABASE_ANON_KEY
+        )}&vsn=1.0.0`;
+
+        ws = new WebSocket(wsUrl);
+
+        ws.onopen = () => {
+          if (disposed || !ws || ws.readyState !== WebSocket.OPEN) return;
+          const joinRef = String(refCounter++);
+          ws.send(
+            JSON.stringify({
+              topic: `realtime:public:${SUPABASE_MEDIA_TABLE}`,
+              event: 'phx_join',
+              payload: {
+                config: {
+                  broadcast: { self: false },
+                  presence: { key: '' },
+                  postgres_changes: [
+                    {
+                      event: '*',
+                      schema: 'public',
+                      table: SUPABASE_MEDIA_TABLE,
+                    },
+                  ],
+                },
+              },
+              ref: joinRef,
+            })
+          );
+
+          if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
+          heartbeatTimer = window.setInterval(() => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  topic: 'phoenix',
+                  event: 'heartbeat',
+                  payload: {},
+                  ref: String(refCounter++),
+                })
+              );
+            }
+          }, 25000);
+        };
+
+        ws.onmessage = (event) => {
+          if (disposed) return;
+          try {
+            const msg = JSON.parse(String(event.data)) as { event?: string };
+            if (msg.event === 'postgres_changes') {
+              triggerSync();
+            }
+          } catch {
+            // Ignore non-JSON frames
+          }
+        };
+
+        ws.onclose = () => {
+          if (heartbeatTimer !== null) {
+            window.clearInterval(heartbeatTimer);
+            heartbeatTimer = null;
+          }
+          if (!disposed) {
+            reconnectTimer = window.setTimeout(connectRealtime, 10000);
+          }
+        };
+
+        ws.onerror = () => {
+          ws?.close();
+        };
+      } catch {
+        // Fallback polling remains active if WebSocket fails to initialize
+      }
+    };
+
+    connectRealtime();
+
+    const pollInterval = window.setInterval(() => {
+      if (!disposed && document.visibilityState === 'visible') {
+        triggerSync();
+      }
+    }, 15000);
+
+    const handleVisibility = () => {
+      if (!disposed && document.visibilityState === 'visible') {
+        triggerSync();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      if (ws) {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        ws = null;
+      }
+    };
   },
 
   resetToSeed() {

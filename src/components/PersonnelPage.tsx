@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Personnel, StaffRole } from '../types';
 import { formatIndonesianDate } from '../utils/calculations';
+import { getCurrentYearWib, getTodayWibIsoDate } from '../utils/wibTime';
 import { AcademyLogo } from './AcademyLogo';
 import { StudentBarcode } from './StudentBarcode';
 
@@ -47,7 +48,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
 
   const generateNextBarcode = (targetRole: StaffRole): string => {
     const prefix = targetRole === 'Admin' ? 'ADM' : 'CCH';
-    const year = '2026';
+    const year = String(getCurrentYearWib());
     const regex = new RegExp(`^${prefix}-${year}-(\\d+)$`);
     let maxNum = 0;
     personnel.forEach((p) => {
@@ -73,7 +74,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
       nama: cleaned,
       role,
       barcode_code: barcodeCode,
-      created_at: new Date().toISOString().slice(0, 10),
+      created_at: getTodayWibIsoDate(),
     };
     onAddPersonnel(created);
     onNotify(

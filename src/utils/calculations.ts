@@ -8,9 +8,20 @@ import type {
   Student,
 } from '../types';
 
-export const BASE_AGE_YEAR = 2024; // Anchored to the attached CSV master roster ages
-export const DEFAULT_ACADEMIC_YEAR = '2025-2026';
-export const DEFAULT_QUARTER: Quarter = 'Q2';
+import {
+  CURRENT_YEAR,
+  getActiveAcademicYearWib,
+  getActiveQuarterWib,
+  getPreviousAcademicYear,
+  NEXT_YEAR,
+  WIB_TIMEZONE,
+} from './wibTime';
+
+export { CURRENT_YEAR, NEXT_YEAR };
+export const BASE_AGE_YEAR = CURRENT_YEAR;
+export const DEFAULT_ACADEMIC_YEAR = getActiveAcademicYearWib();
+export const PREV_ACADEMIC_YEAR = getPreviousAcademicYear(DEFAULT_ACADEMIC_YEAR);
+export const DEFAULT_QUARTER: Quarter = getActiveQuarterWib();
 
 export interface SkillParamMeta {
   key: SkillParamKey;
@@ -206,8 +217,8 @@ export function makeEvaluationKey(
   return `${nomorId}_${tahunAjaran}_${quarter}`;
 }
 
-export function computeAge(tahunKelahiran: number): number {
-  return Math.max(4, BASE_AGE_YEAR - tahunKelahiran);
+export function computeAge(tahunKelahiran: number, referenceYear: number = CURRENT_YEAR): number {
+  return Math.max(4, referenceYear - tahunKelahiran);
 }
 
 /** Extract numeric max age from KU string e.g. 'SIBA U14 PA' -> 14 */
@@ -216,11 +227,17 @@ export function getGroupMaxAge(kelompok: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-/** True if next year's age exceeds current KU upper limit */
-export function isReadyForPromotion(student: Pick<Student, 'umur' | 'kelompok'>): boolean {
+/** True if NEXT_YEAR's age exceeds current KU upper limit */
+export function isReadyForPromotion(
+  student: Pick<Student, 'umur' | 'kelompok'> & { tahun_kelahiran?: number }
+): boolean {
   const maxAge = getGroupMaxAge(student.kelompok);
   if (maxAge === null) return false;
-  return student.umur + 1 > maxAge;
+  const nextYearAge =
+    typeof student.tahun_kelahiran === 'number' && student.tahun_kelahiran > 1990
+      ? computeAge(student.tahun_kelahiran, NEXT_YEAR)
+      : student.umur + 1;
+  return nextYearAge > maxAge;
 }
 
 export function getNextAgeGroup(kelompok: string): string {
@@ -284,6 +301,7 @@ export function formatIndonesianDate(isoOrDate: string): string {
   const d = new Date(isoOrDate);
   if (Number.isNaN(d.getTime())) return isoOrDate;
   return d.toLocaleDateString('id-ID', {
+    timeZone: WIB_TIMEZONE,
     day: 'numeric',
     month: 'short',
     year: 'numeric',

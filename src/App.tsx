@@ -27,6 +27,7 @@ import { CoachSchedulePage } from './components/CoachSchedulePage';
 import { DatabasePage } from './components/DatabasePage';
 import { GallerySchedulePage } from './components/GallerySchedulePage';
 import { KuEvaluationPage } from './components/KuEvaluationPage';
+import { LiveWibClock } from './components/LiveWibClock';
 import { OverviewPage } from './components/OverviewPage';
 import { PersonnelPage } from './components/PersonnelPage';
 import { ReportCardPage } from './components/ReportCardPage';
@@ -37,7 +38,7 @@ import { TuitionPage } from './components/TuitionPage';
 const PAGE_META: Record<NavPage, { title: string; breadcrumb: string }> = {
   overview: { title: 'Overview & Dashboard', breadcrumb: 'Overview' },
   'coach-input': { title: 'Input Coach (Raport & Absen)', breadcrumb: 'Input Coach' },
-  'ku-evaluation': { title: 'Evaluasi & Perbandingan per KU', breadcrumb: 'Evaluasi per KU' },
+  'ku-evaluation': { title: 'Evaluasi Siswa', breadcrumb: 'Evaluasi Siswa' },
   'barcode-attendance': { title: 'Absensi Barcode Harian', breadcrumb: 'Absensi Barcode' },
   database: { title: 'Database & Search Siswa', breadcrumb: 'Database Siswa' },
   tuition: { title: 'Iuran Siswa & Tunggakan', breadcrumb: 'Iuran Siswa' },
@@ -101,10 +102,11 @@ export function App() {
   useEffect(() => academyService.setAuthSession(authSession), [authSession]);
   useEffect(() => academyService.setCoachName(coachName), [coachName]);
 
-  // Sync media_gallery from Supabase on initial load when VITE_DATA_PROVIDER=supabase
+  // Sync media_gallery from Supabase on load + Realtime WebSocket & periodic sync when VITE_DATA_PROVIDER=supabase
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let cancelled = false;
+
     academyService
       .fetchMediaGallery()
       .then((remoteMedia) => {
@@ -115,8 +117,18 @@ export function App() {
       .catch((err) => {
         console.warn('Gagal memuat media_gallery dari Supabase, menggunakan fallback lokal:', err);
       });
+
+    const unsubscribeRealtime = academyService.subscribeMediaGalleryRealtime(
+      (remoteMedia) => {
+        if (!cancelled) {
+          setMedia(remoteMedia);
+        }
+      }
+    );
+
     return () => {
       cancelled = true;
+      unsubscribeRealtime();
     };
   }, []);
 
@@ -292,6 +304,18 @@ export function App() {
       }
       return [...prev, payment];
     });
+    void academyService.upsertTuitionPayments([payment]);
+  }, []);
+
+  const handleBulkUpsertPayments = useCallback(async (records: TuitionPayment[]) => {
+    if (records.length === 0) return { syncedToSupabase: false };
+    setPayments((prev) => {
+      const map = new Map<string, TuitionPayment>();
+      prev.forEach((p) => map.set(p.unique_key, p));
+      records.forEach((r) => map.set(r.unique_key, r));
+      return Array.from(map.values());
+    });
+    return academyService.upsertTuitionPayments(records);
   }, []);
 
   const handleDeletePayment = useCallback((uniqueKey: string) => {
@@ -326,8 +350,8 @@ export function App() {
 
       <div className="flex-1 min-w-0 lg:pl-72 flex flex-col min-h-screen">
         {/* Mobile Top Bar */}
-        <header className="lg:hidden sticky top-0 z-20 h-14 bg-[#0F172A] text-white px-4 flex items-center justify-between border-b border-slate-800 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="lg:hidden sticky top-0 z-20 h-14 bg-[#0F172A] text-white px-4 flex items-center justify-between gap-2 border-b border-slate-800 no-print">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -343,27 +367,30 @@ export function App() {
               </span>
             </div>
           </div>
-          {isStaff ? (
-            <span className="text-xs font-semibold text-white bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-lg shrink-0">
-              {role}
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => openLoginModal()}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] px-2.5 py-1.5 rounded-lg shrink-0"
-            >
-              <ScanBarcode className="w-3.5 h-3.5" />
-              Masuk
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <LiveWibClock compact />
+            {isStaff ? (
+              <span className="text-xs font-semibold text-white bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-lg shrink-0">
+                {role}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openLoginModal()}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] px-2.5 py-1.5 rounded-lg shrink-0"
+              >
+                <ScanBarcode className="w-3.5 h-3.5" />
+                Masuk
+              </button>
+            )}
+          </div>
         </header>
 
         {/* Main Viewport */}
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10">
           {/* Content Header */}
           <div className="flex items-start justify-between gap-4 mb-6 no-print">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
                 {meta.title}
               </h2>
@@ -371,25 +398,28 @@ export function App() {
                 SIBC Academy / {meta.breadcrumb}
               </p>
             </div>
-            {isStaff ? (
-              <div className="hidden sm:block text-right bg-white border border-slate-200/80 shadow-sm rounded-xl px-4 py-2 shrink-0">
-                <p className="text-xs font-bold text-slate-900">
-                  {authSession.personnel?.nama || role}
-                </p>
-                <p className="text-[11px] text-slate-500 font-mono">
-                  {role} · {authSession.personnel?.barcode_code}
-                </p>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openLoginModal()}
-                className="hidden sm:inline-flex items-center gap-2 bg-white hover:bg-orange-50 border border-slate-200/80 hover:border-[#EA580C] shadow-sm rounded-xl px-4 py-2 text-xs font-semibold text-slate-800 transition-colors shrink-0 whitespace-nowrap"
-              >
-                <ScanBarcode className="w-4 h-4 text-[#EA580C]" />
-                Masuk Admin / Coach
-              </button>
-            )}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <LiveWibClock />
+              {isStaff ? (
+                <div className="hidden sm:block text-right bg-white border border-slate-200/80 shadow-sm rounded-xl px-4 py-2 shrink-0">
+                  <p className="text-xs font-bold text-slate-900">
+                    {authSession.personnel?.nama || role}
+                  </p>
+                  <p className="text-[11px] text-slate-500 font-mono">
+                    {role} · {authSession.personnel?.barcode_code}
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openLoginModal()}
+                  className="hidden sm:inline-flex items-center gap-2 bg-white hover:bg-orange-50 border border-slate-200/80 hover:border-[#EA580C] shadow-sm rounded-xl px-4 py-2.5 text-xs font-semibold text-slate-800 transition-colors shrink-0 whitespace-nowrap"
+                >
+                  <ScanBarcode className="w-4 h-4 text-[#EA580C]" />
+                  Masuk Admin / Coach
+                </button>
+              )}
+            </div>
           </div>
 
           {activePage === 'overview' && canRoleAccessPage(role, 'overview') && (
@@ -423,6 +453,7 @@ export function App() {
               students={students}
               evaluations={evaluations}
               onNavigate={handleNavigate}
+              onNotify={notify}
             />
           )}
 
@@ -511,8 +542,10 @@ export function App() {
             <TuitionPage
               students={students}
               payments={payments}
+              role={role}
               actorName={authSession.personnel?.nama || role}
               onUpsertPayment={handleUpsertPayment}
+              onBulkUpsertPayments={handleBulkUpsertPayments}
               onDeletePayment={handleDeletePayment}
               onNotify={notify}
             />

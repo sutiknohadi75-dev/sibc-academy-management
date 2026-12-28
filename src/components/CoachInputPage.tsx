@@ -23,7 +23,6 @@ import {
   DEFAULT_ACADEMIC_YEAR,
   DEFAULT_QUARTER,
   EMPTY_SCORES,
-  formatIndonesianDate,
   getAttendancePercent,
   getAverageLevel,
   getAverageScore,
@@ -35,6 +34,7 @@ import {
   needsDisciplineAttention,
   SKILL_CATEGORIES,
 } from '../utils/calculations';
+import { formatWibDateTime, getCurrentWibTime } from '../utils/wibTime';
 
 interface CoachInputPageProps {
   students: Student[];
@@ -214,6 +214,8 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
     }
     setCoachError(false);
 
+    const now = new Date();
+    const waktuWib = getCurrentWibTime(now);
     const uniqueKey = makeEvaluationKey(selectedStudent.nomor_id, tahunAjaran, quarter);
     const payload: Evaluation = {
       id: existingEval?.id || `eval-${uniqueKey}`,
@@ -229,15 +231,15 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
       catatan_coach: catatan.trim(),
       tinggi_cm: Math.max(0, Number(tinggi) || 0),
       berat_kg: Math.max(0, Number(berat) || 0),
-      updated_at: new Date().toISOString(),
+      updated_at: now.toISOString(),
       ...scores,
     };
 
     onSaveEvaluation(payload);
     onNotify(
       existingEval
-        ? `Evaluasi ${selectedStudent.nama} (${quarter}) berhasil diperbarui.`
-        : `Evaluasi ${selectedStudent.nama} (${quarter}) berhasil disimpan.`,
+        ? `Evaluasi ${selectedStudent.nama} (${quarter}) diperbarui pada ${waktuWib}.`
+        : `Evaluasi ${selectedStudent.nama} (${quarter}) disimpan pada ${waktuWib}.`,
       'success'
     );
   };
@@ -461,7 +463,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
                   </h3>
                   {existingEval && (
                     <p className="text-[11px] text-slate-500 mt-1">
-                      Terakhir diperbarui {formatIndonesianDate(existingEval.updated_at)} oleh{' '}
+                      Terakhir diperbarui {formatWibDateTime(existingEval.updated_at)} oleh{' '}
                       {existingEval.coach_name}
                     </p>
                   )}

@@ -1,3 +1,8 @@
+import {
+  getDynamicAcademicYears,
+  getDynamicPaymentYears,
+} from './utils/wibTime';
+
 export type StaffRole = 'Admin' | 'Coach';
 export type UserRole = 'Umum' | StaffRole;
 
@@ -72,7 +77,7 @@ export type Quarter = 'Q1' | 'Q2' | 'Q3' | 'Q4';
 export type Semester = 'GANJIL' | 'GENAP';
 
 export const QUARTERS: Quarter[] = ['Q1', 'Q2', 'Q3', 'Q4'];
-export const ACADEMIC_YEARS = ['2024-2025', '2025-2026', '2026-2027'];
+export const ACADEMIC_YEARS: string[] = getDynamicAcademicYears();
 
 export type SkillLevel =
   | 'BEGINNER'
@@ -238,7 +243,7 @@ export const MONTH_NAMES = [
   'Desember',
 ] as const;
 
-export const PAYMENT_YEARS = [2025, 2026, 2027] as const;
+export const PAYMENT_YEARS: number[] = getDynamicPaymentYears();
 
 export const DEFAULT_MONTHLY_FEE = 150000;
 
@@ -251,7 +256,9 @@ export interface TuitionPayment {
   nominal: number;
   status: 'Lunas';
   metode: PaymentMethod;
-  tanggal_bayar: string; // YYYY-MM-DD
+  tanggal_bayar: string; // YYYY-MM-DD (WIB)
+  waktu_bayar_wib?: string; // HH:mm:ss WIB
+  updated_at?: string; // ISO timestamp
   catatan: string;
   updated_by?: string;
 }

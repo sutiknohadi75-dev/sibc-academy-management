@@ -32,6 +32,7 @@ import {
   getNextAgeGroup,
   getStudentInitials,
   isReadyForPromotion,
+  NEXT_YEAR,
 } from '../utils/calculations';
 import { StudentBarcode } from './StudentBarcode';
 import { StudentIdCardModal } from './StudentIdCardModal';
@@ -559,9 +560,10 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                                 </span>
                                 {promo && (
                                   <span
-                                    title={`Tahun depan usia ${stu.umur + 1} th → ${getNextAgeGroup(
-                                      stu.kelompok
-                                    )}`}
+                                    title={`Tahun ${NEXT_YEAR} usia ${computeAge(
+                                      stu.tahun_kelahiran,
+                                      NEXT_YEAR
+                                    )} th → ${getNextAgeGroup(stu.kelompok)}`}
                                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md whitespace-nowrap"
                                   >
                                     <ArrowUpCircle className="w-3 h-3" />

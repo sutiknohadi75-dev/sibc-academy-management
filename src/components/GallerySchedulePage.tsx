@@ -40,13 +40,14 @@ import {
   SUPABASE_MEDIA_BUCKET,
   SUPABASE_MEDIA_TABLE,
 } from '../services/academyService';
-import { formatIndonesianDate } from '../utils/calculations';
+import { CURRENT_YEAR, formatIndonesianDate } from '../utils/calculations';
 import {
   formatFileSizeMb,
   isSafeMediaUrl,
   LOCAL_VIDEO_MAX_BYTES,
   parseVideoSource,
 } from '../utils/media';
+import { getTodayWibIsoDate } from '../utils/wibTime';
 import { MediaRenderer } from './MediaRenderer';
 
 interface GallerySchedulePageProps {
@@ -104,7 +105,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
   const [mTipe, setMTipe] = useState<MediaType>('Foto');
   const [mKu, setMKu] = useState('SIBA U14 PA');
   const [mEvent, setMEvent] = useState<EventCategory>('Latihan Rutin');
-  const [mTanggal, setMTanggal] = useState(() => new Date().toISOString().slice(0, 10));
+  const [mTanggal, setMTanggal] = useState(() => getTodayWibIsoDate());
   const [mDurasi, setMDurasi] = useState('03:30');
   const [mSelectedFile, setMSelectedFile] = useState<File | null>(null);
   const [mPreviewUrl, setMPreviewUrl] = useState('');
@@ -189,7 +190,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
     setMTipe('Foto');
     setMKu('SIBA U14 PA');
     setMEvent(mode === 'event' ? 'Turnamen' : 'Latihan Rutin');
-    setMTanggal(new Date().toISOString().slice(0, 10));
+    setMTanggal(getTodayWibIsoDate());
     setMDurasi('03:30');
     setMSelectedFile(null);
     setMPreviewUrl('');
@@ -301,7 +302,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
         tipe: mTipe,
         kelompok: mKu,
         kategori_event: mEvent,
-        tanggal_upload: mTanggal || new Date().toISOString().slice(0, 10),
+        tanggal_upload: mTanggal || getTodayWibIsoDate(),
         uploader: role === 'Admin' ? 'Admin SIBC' : coachName || 'Coach SIBC',
         url: finalUrl,
         thumbnail_url: mTipe === 'Foto' ? finalUrl : undefined,
@@ -955,7 +956,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   onChange={(e) => setMJudul(e.target.value)}
                   placeholder={
                     uploadMode === 'event'
-                      ? 'Contoh: SIBA Cup 2026 — Final U14 Putra'
+                      ? `Contoh: SIBA Cup ${CURRENT_YEAR} — Final U14 Putra`
                       : 'Contoh: Scrimmage Jumat SIBA U14'
                   }
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#EA580C]"

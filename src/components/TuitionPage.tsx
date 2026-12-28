@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Search,
   Undo2,
+  Upload,
   Wallet,
   X,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import type {
   PaymentMethod,
   Student,
   TuitionPayment,
+  UserRole,
 } from '../types';
 import {
   AGE_GROUPS,
@@ -25,12 +27,23 @@ import {
   PAYMENT_YEARS,
 } from '../types';
 import { formatIndonesianDate } from '../utils/calculations';
+import {
+  getCurrentMonthWib,
+  getCurrentWibTime,
+  getCurrentYearWib,
+  getTodayWibIsoDate,
+} from '../utils/wibTime';
+import { TuitionImportModal } from './TuitionImportModal';
 
 interface TuitionPageProps {
   students: Student[];
   payments: TuitionPayment[];
+  role: UserRole;
   actorName: string;
   onUpsertPayment: (payment: TuitionPayment) => void;
+  onBulkUpsertPayments: (
+    records: TuitionPayment[]
+  ) => Promise<{ syncedToSupabase: boolean }> | { syncedToSupabase: boolean };
   onDeletePayment: (uniqueKey: string) => void;
   onNotify: (text: string, type: 'success' | 'error') => void;
 }
@@ -101,13 +114,15 @@ function buildPoliteWhatsAppMessage(params: {
 export const TuitionPage: React.FC<TuitionPageProps> = ({
   students,
   payments,
+  role,
   actorName,
   onUpsertPayment,
+  onBulkUpsertPayments,
   onDeletePayment,
   onNotify,
 }) => {
-  const [selectedMonth, setSelectedMonth] = useState<number>(12); // Desember
-  const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const [selectedMonth, setSelectedMonth] = useState<number>(() => getCurrentMonthWib());
+  const [selectedYear, setSelectedYear] = useState<number>(() => getCurrentYearWib());
   const [search, setSearch] = useState('');
   const [kuFilter, setKuFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<TuitionStatusFilter>('ALL');
@@ -115,11 +130,12 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
   const [detailStudent, setDetailStudent] = useState<Student | null>(null);
   const [detailNominal, setDetailNominal] = useState<number>(DEFAULT_MONTHLY_FEE);
   const [detailMetode, setDetailMetode] = useState<PaymentMethod>('Transfer');
-  const [detailTanggal, setDetailTanggal] = useState<string>(
-    new Date().toISOString().slice(0, 10)
-  );
+  const [detailTanggal, setDetailTanggal] = useState<string>(() => getTodayWibIsoDate());
   const [detailCatatan, setDetailCatatan] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+
+  const isAdmin = role === 'Admin';
 
   const activeStudents = useMemo(
     () => students.filter((s) => s.status_aktif === 'Aktif'),
@@ -231,6 +247,8 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
       return;
     }
 
+    const now = new Date();
+    const waktuWib = getCurrentWibTime(now);
     const record: TuitionPayment = {
       id: `pay-${key}`,
       unique_key: key,
@@ -240,13 +258,15 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
       nominal: DEFAULT_MONTHLY_FEE,
       status: 'Lunas',
       metode: 'Transfer',
-      tanggal_bayar: new Date().toISOString().slice(0, 10),
+      tanggal_bayar: getTodayWibIsoDate(now),
+      waktu_bayar_wib: waktuWib,
+      updated_at: now.toISOString(),
       catatan: 'Ditandai lunas cepat',
       updated_by: actorName,
     };
     onUpsertPayment(record);
     onNotify(
-      `Iuran ${student.nama} (${monthLabel} ${selectedYear}) ditandai Lunas.`,
+      `Iuran ${student.nama} (${monthLabel} ${selectedYear}) ditandai Lunas (${waktuWib}).`,
       'success'
     );
   };
@@ -255,13 +275,15 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
     setDetailStudent(student);
     setDetailNominal(existing?.nominal ?? DEFAULT_MONTHLY_FEE);
     setDetailMetode(existing?.metode ?? 'Transfer');
-    setDetailTanggal(existing?.tanggal_bayar ?? new Date().toISOString().slice(0, 10));
+    setDetailTanggal(existing?.tanggal_bayar ?? getTodayWibIsoDate());
     setDetailCatatan(existing?.catatan ?? '');
   };
 
   const handleSaveDetail = (e: React.FormEvent) => {
     e.preventDefault();
     if (!detailStudent) return;
+    const now = new Date();
+    const waktuWib = getCurrentWibTime(now);
     const key = makePaymentKey(detailStudent.nomor_id, selectedYear, selectedMonth);
     const record: TuitionPayment = {
       id: `pay-${key}`,
@@ -272,13 +294,15 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
       nominal: Math.max(0, Number(detailNominal) || DEFAULT_MONTHLY_FEE),
       status: 'Lunas',
       metode: detailMetode,
-      tanggal_bayar: detailTanggal || new Date().toISOString().slice(0, 10),
+      tanggal_bayar: detailTanggal || getTodayWibIsoDate(now),
+      waktu_bayar_wib: waktuWib,
+      updated_at: now.toISOString(),
       catatan: detailCatatan.trim(),
       updated_by: actorName,
     };
     onUpsertPayment(record);
     onNotify(
-      `Pembayaran ${detailStudent.nama} (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}) berhasil disimpan.`,
+      `Pembayaran ${detailStudent.nama} (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}) disimpan pada ${waktuWib}.`,
       'success'
     );
     setDetailStudent(null);
@@ -295,6 +319,16 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
     } catch {
       onNotify('Gagal menyalin pesan WA.', 'error');
     }
+  };
+
+  const handleConfirmImport = async (records: TuitionPayment[]) => {
+    const result = await onBulkUpsertPayments(records);
+    const waktuWib = getCurrentWibTime();
+    const syncSuffix = result?.syncedToSupabase ? ' (tersinkron ke Supabase)' : '';
+    onNotify(
+      `Berhasil mengimpor ${records.length} data pembayaran iuran pada ${waktuWib}${syncSuffix}.`,
+      'success'
+    );
   };
 
   const detailRow = useMemo(() => {
@@ -317,7 +351,17 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-end gap-2.5 shrink-0">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap h-[38px]"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#FB923C]" />
+              Import Data Iuran
+            </button>
+          )}
           <div>
             <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
               Bulan
@@ -558,6 +602,9 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                             <p className="text-[11px] text-slate-500 mt-0.5">
                               {currentPayment.metode} ·{' '}
                               {formatIndonesianDate(currentPayment.tanggal_bayar)}
+                              {currentPayment.waktu_bayar_wib
+                                ? ` · ${currentPayment.waktu_bayar_wib}`
+                                : ''}
                             </p>
                           </div>
                         ) : (
@@ -799,6 +846,17 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
             </form>
           </div>
         </div>
+      )}
+      {/* Admin Import Modal */}
+      {isAdmin && (
+        <TuitionImportModal
+          open={importModalOpen}
+          students={students}
+          actorName={actorName}
+          onClose={() => setImportModalOpen(false)}
+          onConfirmImport={handleConfirmImport}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

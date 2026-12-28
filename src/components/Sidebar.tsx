@@ -70,7 +70,7 @@ export const NAV_ITEMS: {
 }[] = [
   { id: 'overview', label: 'Overview & Dashboard', shortLabel: 'Home', icon: LayoutGrid },
   { id: 'coach-input', label: 'Input Coach', shortLabel: 'Input', icon: ClipboardList },
-  { id: 'ku-evaluation', label: 'Evaluasi per KU', shortLabel: 'Eval KU', icon: BarChart3 },
+  { id: 'ku-evaluation', label: 'Evaluasi Siswa', shortLabel: 'Evaluasi', icon: BarChart3 },
   { id: 'barcode-attendance', label: 'Absensi Barcode', shortLabel: 'Absen', icon: ScanLine },
   { id: 'database', label: 'Database Siswa', shortLabel: 'Siswa', icon: Users },
   { id: 'tuition', label: 'Iuran Siswa', shortLabel: 'Iuran', icon: Wallet },

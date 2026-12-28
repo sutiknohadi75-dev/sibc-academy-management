@@ -13,9 +13,16 @@ import type {
 import { DEFAULT_MONTHLY_FEE } from '../types';
 import {
   DEFAULT_ACADEMIC_YEAR,
+  DEFAULT_QUARTER,
   getSemesterFromQuarter,
   makeEvaluationKey,
+  PREV_ACADEMIC_YEAR,
 } from '../utils/calculations';
+import {
+  CURRENT_MONTH,
+  CURRENT_YEAR,
+  getTodayWibIsoDate,
+} from '../utils/wibTime';
 import { SEED_STUDENTS } from './seedStudents';
 
 export const HERO_BANNER_IMAGE = '/src/assets/images/hero_sibc_training_1798432858616.jpg';
@@ -56,6 +63,11 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
+function getAcademicStartYear(tahunAjaran: string): number {
+  const m = tahunAjaran.match(/^(\d{4})-/);
+  return m ? Number(m[1]) : CURRENT_YEAR;
+}
+
 function buildEvaluation(
   student: Student,
   quarter: Quarter,
@@ -64,26 +76,41 @@ function buildEvaluation(
   tahunAjaran: string = DEFAULT_ACADEMIC_YEAR,
   scoreOffset = 0
 ): Evaluation {
-  const yearSeed = tahunAjaran === '2024-2025' ? 401 : 0;
+  const isPrev = tahunAjaran === PREV_ACADEMIC_YEAR;
+  const startYear = getAcademicStartYear(tahunAjaran);
+  const yearSeed = isPrev ? 401 : (startYear % 100) * 7;
   const rand = seededRand(Number(student.nomor_id) + qIndex * 97 + idx * 13 + yearSeed);
   const ageFactor = Math.max(0, (student.umur - 8) * 0.28);
   const base = 4.6 + ageFactor + rand() * 2.2 + qIndex * 0.35 + scoreOffset;
   const jitter = () => (rand() - 0.45) * 2.2;
 
   const jadwal = 12;
-  // Make a small realistic subset need attendance/discipline attention in Q2
+  // Make a small realistic subset need attendance/discipline attention in active quarter
   let hadir = clamp(9 + rand() * 3, 8, jadwal);
   let telat = clamp(rand() * 2.2, 0, 2);
 
-  if (tahunAjaran === DEFAULT_ACADEMIC_YEAR && quarter === 'Q2' && [2, 11, 24, 34, 65, 88].includes(idx)) {
+  if (
+    tahunAjaran === DEFAULT_ACADEMIC_YEAR &&
+    quarter === DEFAULT_QUARTER &&
+    [2, 11, 24, 34, 65, 88].includes(idx)
+  ) {
     hadir = clamp(6 + rand() * 2, 5, 8); // < 75%
     telat = clamp(2 + rand() * 2, 1, 4);
-  } else if (tahunAjaran === DEFAULT_ACADEMIC_YEAR && quarter === 'Q2' && [6, 29, 77].includes(idx)) {
+  } else if (
+    tahunAjaran === DEFAULT_ACADEMIC_YEAR &&
+    quarter === DEFAULT_QUARTER &&
+    [6, 29, 77].includes(idx)
+  ) {
     hadir = 10;
     telat = 4; // > 3x late
   }
 
-  const baseHeight = 122 + (student.umur - 8) * 6.4 + (rand() - 0.5) * 8 + qIndex * 0.4 + (tahunAjaran === '2024-2025' ? -3 : 0);
+  const baseHeight =
+    122 +
+    (student.umur - 8) * 6.4 +
+    (rand() - 0.5) * 8 +
+    qIndex * 0.4 +
+    (isPrev ? -3 : 0);
   const height = Math.round(baseHeight);
   const targetBmi = 17.2 + (student.umur - 8) * 0.32 + (rand() - 0.5) * 2.8;
   const weight = Math.round(targetBmi * (height / 100) * (height / 100));
@@ -91,20 +118,12 @@ function buildEvaluation(
   const coach = COACH_POOL[(idx + student.kelompok.length) % COACH_POOL.length];
   const note = COACH_NOTES_POOL[(idx + qIndex) % COACH_NOTES_POOL.length];
 
-  const isPrev = tahunAjaran === '2024-2025';
-  const monthMap: Record<Quarter, string> = isPrev
-    ? {
-        Q1: '2024-09-20',
-        Q2: '2024-12-16',
-        Q3: '2025-03-19',
-        Q4: '2025-06-14',
-      }
-    : {
-        Q1: '2025-09-24',
-        Q2: '2025-12-18',
-        Q3: '2026-03-20',
-        Q4: '2026-06-15',
-      };
+  const monthMap: Record<Quarter, string> = {
+    Q1: `${startYear}-09-20`,
+    Q2: `${startYear}-12-16`,
+    Q3: `${startYear + 1}-03-19`,
+    Q4: `${startYear + 1}-06-14`,
+  };
 
   return {
     id: `eval-${student.nomor_id}-${tahunAjaran}-${quarter}`,
@@ -120,7 +139,7 @@ function buildEvaluation(
     catatan_coach: note,
     tinggi_cm: height,
     berat_kg: weight,
-    updated_at: `${monthMap[quarter]}T16:30:00.000Z`,
+    updated_at: `${monthMap[quarter]}T09:30:00.000Z`,
     pass_technik: clamp(base + jitter(), 1, 10),
     pass_power: clamp(base + jitter() - 0.2, 1, 10),
     pass_accuracy: clamp(base + jitter(), 1, 10),
@@ -139,43 +158,59 @@ function buildEvaluation(
   };
 }
 
-export function createHistoricalEvaluations2024(): Evaluation[] {
+export function createPreviousYearEvaluations(): Evaluation[] {
   const list: Evaluation[] = [];
   const activeStudents = SEED_STUDENTS.filter((s) => s.status_aktif === 'Aktif');
+  const quarters: Quarter[] = ['Q1', 'Q2', 'Q3', 'Q4'];
   activeStudents.forEach((student, idx) => {
-    // Slightly lower scores (-0.85) in 2024-2025 so YoY growth shows realistically
-    list.push(buildEvaluation(student, 'Q1', idx, 0, '2024-2025', -0.9));
-    list.push(buildEvaluation(student, 'Q2', idx, 1, '2024-2025', -0.8));
+    quarters.forEach((q, qIdx) => {
+      // Slightly lower scores in previous academic year so YoY growth shows realistically
+      list.push(
+        buildEvaluation(student, q, idx, qIdx, PREV_ACADEMIC_YEAR, -0.9 + qIdx * 0.08)
+      );
+    });
   });
   return list;
 }
 
-export function createSeedEvaluations(): Evaluation[] {
-  const list: Evaluation[] = [...createHistoricalEvaluations2024()];
+export function createActiveYearEvaluations(): Evaluation[] {
+  const list: Evaluation[] = [];
   const activeStudents = SEED_STUDENTS.filter((s) => s.status_aktif === 'Aktif');
+  const orderedQuarters: Quarter[] = ['Q1', 'Q2', 'Q3', 'Q4'];
+  const activeIdx = orderedQuarters.indexOf(DEFAULT_QUARTER);
 
   activeStudents.forEach((student, idx) => {
-    // Q1 completed for 92% of active students so sparklines look rich
-    if (idx % 14 !== 0) {
-      list.push(buildEvaluation(student, 'Q1', idx, 0));
-    }
-    // Q2 (active quarter) completed for ~78% so Progress KPI is realistic and coaches can still fill remaining ones
-    if (idx < 80) {
-      list.push(buildEvaluation(student, 'Q2', idx, 1));
-    }
-    // Add Q3/Q4 historical samples for the first 12 showcase students so the A4 report card sparkline demonstrates all 4 quarters
-    if (idx < 12) {
-      list.push(buildEvaluation(student, 'Q3', idx, 2));
-      list.push(buildEvaluation(student, 'Q4', idx, 3));
-    }
+    orderedQuarters.forEach((q, qIdx) => {
+      if (qIdx < activeIdx) {
+        // Earlier quarters completed for ~92% of active students
+        if (idx % 14 !== 0) {
+          list.push(buildEvaluation(student, q, idx, qIdx, DEFAULT_ACADEMIC_YEAR));
+        }
+      } else if (qIdx === activeIdx) {
+        // Active quarter completed for ~78% so Progress KPI is realistic and coaches can still fill remaining ones
+        if (idx < 80) {
+          list.push(buildEvaluation(student, q, idx, qIdx, DEFAULT_ACADEMIC_YEAR));
+        }
+      } else if (idx < 12) {
+        // Showcase samples for the first 12 students so A4 sparklines show full-year progression
+        list.push(buildEvaluation(student, q, idx, qIdx, DEFAULT_ACADEMIC_YEAR));
+      }
+    });
   });
 
   return list;
+}
+
+export function createSeedEvaluations(): Evaluation[] {
+  return [...createPreviousYearEvaluations(), ...createActiveYearEvaluations()];
 }
 
 export function createSeedDocuments(): StudentDocument[] {
   const docs: StudentDocument[] = [];
   const activeStudents = SEED_STUDENTS.filter((s) => s.status_aktif === 'Aktif');
+  const startYear = getAcademicStartYear(DEFAULT_ACADEMIC_YEAR);
+  const seasonLabel = `${startYear}/${startYear + 1}`;
+  const todayIso = getTodayWibIsoDate();
 
   activeStudents.forEach((student, idx) => {
     if (idx % 5 !== 4) {
@@ -185,9 +220,9 @@ export function createSeedDocuments(): StudentDocument[] {
         jenis_dokumen: 'Akta Kelahiran',
         judul_dokumen: `Akta Kelahiran — ${student.nama}`,
         tahun_ajaran: DEFAULT_ACADEMIC_YEAR,
-        tanggal_upload: '2025-07-14',
+        tanggal_upload: `${startYear}-07-14`,
         file_url: '',
-        keterangan: 'Terverifikasi saat registrasi ulang musim 2025/2026.',
+        keterangan: `Terverifikasi saat registrasi ulang musim ${seasonLabel}.`,
       });
     }
     if (idx % 4 !== 3) {
@@ -197,7 +232,7 @@ export function createSeedDocuments(): StudentDocument[] {
         jenis_dokumen: 'Kartu Keluarga',
         judul_dokumen: `Kartu Keluarga — ${student.nama}`,
         tahun_ajaran: DEFAULT_ACADEMIC_YEAR,
-        tanggal_upload: '2025-07-14',
+        tanggal_upload: `${startYear}-07-14`,
         file_url: '',
         keterangan: 'Salinan digital KK resmi untuk verifikasi kelompok umur.',
       });
@@ -209,7 +244,7 @@ export function createSeedDocuments(): StudentDocument[] {
         jenis_dokumen: 'Sertifikat Lomba',
         judul_dokumen: `Piagam Kejurkab Gresik — ${student.kelompok}`,
         tahun_ajaran: DEFAULT_ACADEMIC_YEAR,
-        tanggal_upload: '2025-10-28',
+        tanggal_upload: `${startYear}-10-28`,
         file_url: '',
         keterangan: 'Peserta & kontributor resmi Kejuaraan Basket Pelajar.',
       });
@@ -219,11 +254,11 @@ export function createSeedDocuments(): StudentDocument[] {
         id: `doc-raport-${student.nomor_id}`,
         nomor_id: student.nomor_id,
         jenis_dokumen: 'Raport Tahunan',
-        judul_dokumen: `Raport Evaluasi 2025/2026 — ${student.nama}`,
+        judul_dokumen: `Raport Evaluasi ${seasonLabel} — ${student.nama}`,
         tahun_ajaran: DEFAULT_ACADEMIC_YEAR,
-        tanggal_upload: '2025-12-19',
+        tanggal_upload: todayIso,
         file_url: '',
-        keterangan: 'Arsip raport evaluasi resmi SIBC Academy (Q1–Q2).',
+        keterangan: `Arsip raport evaluasi resmi SIBC Academy (${DEFAULT_QUARTER}).`,
       });
     }
   });
@@ -494,22 +529,24 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
   },
 ];
 
-export function createSeedPayments(): TuitionPayment[] {
+export function createSeedPayments(targetYear: number = CURRENT_YEAR): TuitionPayment[] {
   const list: TuitionPayment[] = [];
   const activeStudents = SEED_STUDENTS.filter((s) => s.status_aktif === 'Aktif');
   const methods: PaymentMethod[] = ['Transfer', 'QRIS', 'Tunai'];
-  const year = 2026;
+  const maxMonth = targetYear === CURRENT_YEAR ? CURRENT_MONTH : 12;
 
   activeStudents.forEach((student, idx) => {
-    for (let month = 1; month <= 12; month++) {
-      // Realistic payment distribution:
-      // Jan-Sep: almost all paid (96%+)
-      // Oct-Nov: ~85% paid (creates realistic 1-2 month arrears for ~15 students)
-      // Dec (current): ~65% paid (mix of Lunas, Belum Bayar bulan berjalan, dan Ada Tunggakan Lalu)
+    for (let month = 1; month <= maxMonth; month++) {
+      // Realistic payment distribution relative to current real-time month:
+      // Earlier months: ~96%+ paid
+      // 1-2 months before current: ~85% paid (creates realistic arrears)
+      // Current month: ~65% paid (mix of Lunas, Belum Bayar bulan berjalan, dan Ada Tunggakan Lalu)
       let isPaid = true;
-      if (month === 10 && idx % 13 === 2) isPaid = false;
-      if (month === 11 && (idx % 9 === 1 || idx % 13 === 2)) isPaid = false;
-      if (month === 12 && (idx % 3 === 0 || idx % 9 === 1 || idx % 13 === 2)) {
+      if (maxMonth >= 3 && month === maxMonth - 2 && idx % 13 === 2) isPaid = false;
+      if (maxMonth >= 2 && month === maxMonth - 1 && (idx % 9 === 1 || idx % 13 === 2)) {
+        isPaid = false;
+      }
+      if (month === maxMonth && (idx % 3 === 0 || idx % 9 === 1 || idx % 13 === 2)) {
         isPaid = false;
       }
 
@@ -517,18 +554,19 @@ export function createSeedPayments(): TuitionPayment[] {
 
       const day = String(3 + ((idx * 3 + month) % 14)).padStart(2, '0');
       const monthStr = String(month).padStart(2, '0');
-      const uniqueKey = `${student.nomor_id}_${year}_${month}`;
+      const uniqueKey = `${student.nomor_id}_${targetYear}_${month}`;
 
       list.push({
         id: `pay-${uniqueKey}`,
         unique_key: uniqueKey,
         nomor_id: student.nomor_id,
         bulan: month,
-        tahun: year,
+        tahun: targetYear,
         nominal: DEFAULT_MONTHLY_FEE,
         status: 'Lunas',
         metode: methods[(idx + month) % methods.length],
-        tanggal_bayar: `${year}-${monthStr}-${day}`,
+        tanggal_bayar: `${targetYear}-${monthStr}-${day}`,
+        waktu_bayar_wib: '10:15:00 WIB',
         catatan: 'Iuran bulanan rutin SIBC Academy',
         updated_by: 'Admin Utama SIBC',
       });
@@ -539,7 +577,7 @@ export function createSeedPayments(): TuitionPayment[] {
 }
 
 export function createSeedAttendanceLogs(): AttendanceLog[] {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayWibIsoDate();
   const sample = SEED_STUDENTS.filter((s) => s.status_aktif === 'Aktif').slice(1, 5);
   const presets: { waktu: string; status: AttendanceLog['status']; pencatat: string }[] = [
     { waktu: '15:24:12 WIB', status: 'Hadir Tepat Waktu', pencatat: 'Coach Hendra Wijaya' },

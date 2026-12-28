@@ -18,6 +18,7 @@ import type {
   Student,
 } from '../types';
 import { ATTENDANCE_STATUSES } from '../types';
+import { getCurrentWibTime, getTodayWibIsoDate } from '../utils/wibTime';
 
 interface BarcodeAttendancePageProps {
   students: Student[];
@@ -29,22 +30,6 @@ interface BarcodeAttendancePageProps {
 }
 
 const CAMERA_READER_ID = 'sibc-attendance-camera-reader';
-
-function getCurrentWibTime(): string {
-  try {
-    const now = new Date();
-    const formatted = new Intl.DateTimeFormat('id-ID', {
-      timeZone: 'Asia/Jakarta',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    }).format(now);
-    return `${formatted.replace(/\./g, ':')} WIB`;
-  } catch {
-    return `${new Date().toTimeString().slice(0, 8)} WIB`;
-  }
-}
 
 function getStatusBadge(status: AttendanceStatus): {
   label: string;
@@ -77,9 +62,7 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
   onDeleteLog,
   onNotify,
 }) => {
-  const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toISOString().slice(0, 10)
-  );
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayWibIsoDate());
   const [scanInput, setScanInput] = useState<string>('');
   const [status, setStatus] = useState<AttendanceStatus>('Hadir Tepat Waktu');
   const [feedback, setFeedback] = useState<{
@@ -224,20 +207,22 @@ export const BarcodeAttendancePage: React.FC<BarcodeAttendancePageProps> = ({
       return;
     }
 
+    const now = new Date();
+    const waktuWib = getCurrentWibTime(now);
     const newLog: AttendanceLog = {
-      id: `att-${matched.nomor_id}-${Date.now()}`,
+      id: `att-${matched.nomor_id}-${now.getTime()}`,
       tanggal: curDate,
-      waktu_wib: getCurrentWibTime(),
+      waktu_wib: waktuWib,
       nomor_id: matched.nomor_id,
       nama_siswa: matched.nama,
       kelompok: matched.kelompok,
       status: curStatus,
       pencatat: curRecorder,
-      created_at: new Date().toISOString(),
+      created_at: now.toISOString(),
     };
 
     onAddLog(newLog);
-    const okMsg = `${matched.nama} (${matched.kelompok}) berhasil dicatat: ${curStatus}.`;
+    const okMsg = `${matched.nama} (${matched.kelompok}) tercatat ${curStatus} pada ${waktuWib}.`;
     setFeedback({ type: 'success', text: okMsg });
     onNotify(okMsg, 'success');
     setScanInput('');
