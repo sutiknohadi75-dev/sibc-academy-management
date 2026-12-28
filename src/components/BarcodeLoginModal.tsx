@@ -6,8 +6,6 @@ import {
   CameraOff,
   KeyRound,
   ScanBarcode,
-  ShieldCheck,
-  UserCheck,
   X,
 } from 'lucide-react';
 import type { Personnel } from '../types';
@@ -161,8 +159,6 @@ export const BarcodeLoginModal: React.FC<BarcodeLoginModalProps> = ({
     verifyCode(codeInput);
   };
 
-  const sampleList = personnel.slice(0, 4);
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-[1px]"
@@ -183,7 +179,7 @@ export const BarcodeLoginModal: React.FC<BarcodeLoginModalProps> = ({
                 Login Barcode Admin / Coach
               </h3>
               <p className="text-[11px] text-slate-300 truncate">
-                Pindai kartu personil untuk membuka seluruh menu
+                Pindai atau ketik kode barcode personil untuk masuk
               </p>
             </div>
           </div>
@@ -256,7 +252,7 @@ export const BarcodeLoginModal: React.FC<BarcodeLoginModalProps> = ({
                       setCodeInput(e.target.value);
                       if (error) setError('');
                     }}
-                    placeholder="Contoh: ADM-2026-001 atau CCH-2026-001"
+                    placeholder="Pindai atau ketik kode barcode personil..."
                     className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 font-mono text-sm uppercase tracking-wide text-slate-900 focus:outline-none focus:border-[#EA580C] focus:ring-1 focus:ring-[#EA580C]"
                     autoComplete="off"
                   />
@@ -302,37 +298,6 @@ export const BarcodeLoginModal: React.FC<BarcodeLoginModalProps> = ({
               </p>
             </div>
           )}
-
-          {/* Quick-Test Registered Barcodes */}
-          <div className="pt-3 border-t border-slate-100 space-y-2">
-            <p className="text-[11px] font-semibold text-slate-500">
-              Contoh Barcode Terdaftar (Uji Cepat):
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {sampleList.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => verifyCode(p.barcode_code)}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-[#EA580C] hover:bg-orange-50/60 text-left transition-colors"
-                >
-                  {p.role === 'Admin' ? (
-                    <ShieldCheck className="w-4 h-4 text-[#EA580C] shrink-0" />
-                  ) : (
-                    <UserCheck className="w-4 h-4 text-slate-700 shrink-0" />
-                  )}
-                  <div className="min-w-0">
-                    <p className="font-mono text-[11px] font-bold text-slate-900 truncate">
-                      {p.barcode_code}
-                    </p>
-                    <p className="text-[10px] text-slate-500 truncate">
-                      {p.role} · {p.nama}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </div>

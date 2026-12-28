@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScanBarcode } from 'lucide-react';
 import type { NavPage, UserRole } from '../types';
-import { NAV_ITEMS, PUBLIC_PAGES } from './Sidebar';
+import { COACH_PAGES, NAV_ITEMS, PUBLIC_PAGES } from './Sidebar';
 
 interface BottomNavProps {
   activePage: NavPage;
@@ -56,13 +56,24 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     );
   }
 
+  const visibleItems =
+    role === 'Coach'
+      ? NAV_ITEMS.filter((i) => COACH_PAGES.includes(i.id))
+      : NAV_ITEMS;
+
   return (
     <nav
       aria-label="Navigasi Bawah"
       className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1.5 py-1.5 no-print"
     >
-      <div className="flex items-center gap-1 overflow-x-auto">
-        {NAV_ITEMS.map((item) => {
+      <div
+        className={
+          role === 'Coach'
+            ? 'grid grid-cols-5 gap-1'
+            : 'flex items-center gap-1 overflow-x-auto'
+        }
+      >
+        {visibleItems.map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;
           return (

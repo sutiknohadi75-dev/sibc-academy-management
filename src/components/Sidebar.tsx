@@ -48,6 +48,20 @@ interface SidebarProps {
 
 export const PUBLIC_PAGES: NavPage[] = ['overview', 'gallery'];
 
+export const COACH_PAGES: NavPage[] = [
+  'coach-input',
+  'barcode-attendance',
+  'database',
+  'report-card',
+  'coach-schedule',
+];
+
+export function canRoleAccessPage(role: UserRole, page: NavPage): boolean {
+  if (role === 'Admin') return true;
+  if (role === 'Coach') return COACH_PAGES.includes(page);
+  return PUBLIC_PAGES.includes(page);
+}
+
 export const NAV_ITEMS: {
   id: NavPage;
   label: string;
@@ -128,7 +142,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const showDropdown = isStaff && focused && query.trim().length > 0;
 
   const handleSelectNav = (item: (typeof NAV_ITEMS)[number]) => {
-    const locked = !isStaff && !PUBLIC_PAGES.includes(item.id);
+    const locked = !canRoleAccessPage(role, item.id);
     if (locked) {
       onCloseMobile();
       onLockedMenuClick(item.label);
@@ -334,13 +348,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   </p>
                                 </div>
                               </button>
-                              <button
-                                type="button"
-                                onMouseDown={() => handleSelectStudent(stu, 'archive')}
-                                className="text-[10px] font-semibold text-[#EA580C] hover:underline shrink-0"
-                              >
-                                Arsip
-                              </button>
+                              {role === 'Admin' && (
+                                <button
+                                  type="button"
+                                  onMouseDown={() => handleSelectStudent(stu, 'archive')}
+                                  className="text-[10px] font-semibold text-[#EA580C] hover:underline shrink-0"
+                                >
+                                  Arsip
+                                </button>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -362,7 +378,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;
-          const locked = !isStaff && !PUBLIC_PAGES.includes(item.id);
+          const locked = !canRoleAccessPage(role, item.id);
           return (
             <button
               key={item.id}

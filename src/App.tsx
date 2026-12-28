@@ -30,7 +30,7 @@ import { KuEvaluationPage } from './components/KuEvaluationPage';
 import { OverviewPage } from './components/OverviewPage';
 import { PersonnelPage } from './components/PersonnelPage';
 import { ReportCardPage } from './components/ReportCardPage';
-import { PUBLIC_PAGES, Sidebar } from './components/Sidebar';
+import { canRoleAccessPage, Sidebar } from './components/Sidebar';
 import { Toast, type ToastMessage } from './components/Toast';
 import { TuitionPage } from './components/TuitionPage';
 
@@ -68,7 +68,9 @@ export function App() {
     academyService.getAuthSession()
   );
   const [coachName, setCoachName] = useState<string>(() => academyService.getCoachName());
-  const [activePage, setActivePage] = useState<NavPage>('overview');
+  const [activePage, setActivePage] = useState<NavPage>(() =>
+    academyService.getAuthSession().role === 'Coach' ? 'coach-input' : 'overview'
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [loginModalOpen, setLoginModalOpen] = useState(false);
@@ -118,12 +120,12 @@ export function App() {
     };
   }, []);
 
-  // Guard: if role reverts to Umum while on a staff-only page, bounce to overview
+  // Guard: keep current page strictly within role permissions
   useEffect(() => {
-    if (!isStaff && !PUBLIC_PAGES.includes(activePage)) {
-      setActivePage('overview');
+    if (!canRoleAccessPage(role, activePage)) {
+      setActivePage(role === 'Coach' ? 'coach-input' : 'overview');
     }
-  }, [isStaff, activePage]);
+  }, [role, activePage]);
 
   const notify = useCallback((text: string, type: 'success' | 'error' = 'success') => {
     const id = String(Date.now());
@@ -139,12 +141,19 @@ export function App() {
   }, []);
 
   const handleLockedMenuClick = useCallback(
-    (_label: string) => {
+    (label: string) => {
+      if (role === 'Coach') {
+        notify(
+          `Akses ditolak: Menu "${label}" khusus Admin. Peran Coach hanya dapat mengakses Input Coach, Absensi Barcode, Database Siswa, Raport Siswa, dan Jadwal Pelatih.`,
+          'error'
+        );
+        return;
+      }
       const msg = 'Menu ini khusus Admin & Coach. Silakan masuk dengan barcode.';
       notify(msg, 'error');
       openLoginModal(msg);
     },
-    [notify, openLoginModal]
+    [role, notify, openLoginModal]
   );
 
   const handleLoginSuccess = useCallback(
@@ -152,11 +161,14 @@ export function App() {
       setAuthSession({ role: person.role, personnel: person });
       if (person.role === 'Coach') {
         setCoachName(person.nama);
+        setActivePage('coach-input');
       }
       setLoginModalOpen(false);
       setLoginPromptReason(undefined);
       notify(
-        `Selamat datang, ${person.nama} (${person.role}). Seluruh menu telah dibuka.`,
+        person.role === 'Coach'
+          ? `Selamat datang, ${person.nama} (Coach). Anda diarahkan ke menu Input Coach.`
+          : `Selamat datang, ${person.nama} (Admin). Seluruh menu telah dibuka.`,
         'success'
       );
     },
@@ -164,16 +176,15 @@ export function App() {
   );
 
   const handleLogout = useCallback(() => {
+    academyService.clearAuthSession();
     setAuthSession({ role: 'Umum', personnel: null });
-    if (!PUBLIC_PAGES.includes(activePage)) {
-      setActivePage('overview');
-    }
+    setActivePage('overview');
     notify('Berhasil logout. Anda kembali ke mode Pengguna Umum.', 'success');
-  }, [activePage, notify]);
+  }, [notify]);
 
   const handleNavigate = useCallback(
     (intent: NavigationIntent) => {
-      if (!isStaff && !PUBLIC_PAGES.includes(intent.page)) {
+      if (!canRoleAccessPage(role, intent.page)) {
         const label = PAGE_META[intent.page]?.breadcrumb || intent.page;
         handleLockedMenuClick(label);
         return;
@@ -186,7 +197,7 @@ export function App() {
       setFocusGalleryTab(intent.galleryTab);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [isStaff, handleLockedMenuClick]
+    [role, handleLockedMenuClick]
   );
 
   // Upsert evaluation by unique_key
@@ -381,7 +392,7 @@ export function App() {
             )}
           </div>
 
-          {activePage === 'overview' && (
+          {activePage === 'overview' && canRoleAccessPage(role, 'overview') && (
             <OverviewPage
               students={students}
               studentPhotos={studentPhotos}
@@ -393,7 +404,7 @@ export function App() {
             />
           )}
 
-          {activePage === 'coach-input' && isStaff && (
+          {activePage === 'coach-input' && canRoleAccessPage(role, 'coach-input') && (
             <CoachInputPage
               students={students}
               evaluations={evaluations}
@@ -407,7 +418,7 @@ export function App() {
             />
           )}
 
-          {activePage === 'ku-evaluation' && isStaff && (
+          {activePage === 'ku-evaluation' && canRoleAccessPage(role, 'ku-evaluation') && (
             <KuEvaluationPage
               students={students}
               evaluations={evaluations}
@@ -415,22 +426,23 @@ export function App() {
             />
           )}
 
-          {activePage === 'barcode-attendance' && isStaff && (
-            <BarcodeAttendancePage
-              students={students}
-              logs={attendanceLogs}
-              recorderName={
-                role === 'Admin'
-                  ? 'Administrator'
-                  : authSession.personnel?.nama || coachName || 'Coach'
-              }
-              onAddLog={handleAddAttendanceLog}
-              onDeleteLog={handleDeleteAttendanceLog}
-              onNotify={notify}
-            />
-          )}
+          {activePage === 'barcode-attendance' &&
+            canRoleAccessPage(role, 'barcode-attendance') && (
+              <BarcodeAttendancePage
+                students={students}
+                logs={attendanceLogs}
+                recorderName={
+                  role === 'Admin'
+                    ? 'Administrator'
+                    : authSession.personnel?.nama || coachName || 'Coach'
+                }
+                onAddLog={handleAddAttendanceLog}
+                onDeleteLog={handleDeleteAttendanceLog}
+                onNotify={notify}
+              />
+            )}
 
-          {activePage === 'database' && isStaff && (
+          {activePage === 'database' && canRoleAccessPage(role, 'database') && (
             <DatabasePage
               students={students}
               studentPhotos={studentPhotos}
@@ -446,7 +458,7 @@ export function App() {
             />
           )}
 
-          {activePage === 'archive' && isStaff && (
+          {activePage === 'archive' && canRoleAccessPage(role, 'archive') && (
             <ArchivePage
               students={students}
               documents={documents}
@@ -460,7 +472,7 @@ export function App() {
             />
           )}
 
-          {activePage === 'report-card' && isStaff && (
+          {activePage === 'report-card' && canRoleAccessPage(role, 'report-card') && (
             <ReportCardPage
               students={students}
               evaluations={evaluations}
@@ -471,7 +483,7 @@ export function App() {
             />
           )}
 
-          {activePage === 'gallery' && (
+          {activePage === 'gallery' && canRoleAccessPage(role, 'gallery') && (
             <GallerySchedulePage
               media={media}
               schedules={schedules}
@@ -486,15 +498,16 @@ export function App() {
             />
           )}
 
-          {activePage === 'coach-schedule' && isStaff && (
-            <CoachSchedulePage
-              schedules={schedules}
-              personnel={personnel}
-              onNotify={notify}
-            />
-          )}
+          {activePage === 'coach-schedule' &&
+            canRoleAccessPage(role, 'coach-schedule') && (
+              <CoachSchedulePage
+                schedules={schedules}
+                personnel={personnel}
+                onNotify={notify}
+              />
+            )}
 
-          {activePage === 'tuition' && isStaff && (
+          {activePage === 'tuition' && canRoleAccessPage(role, 'tuition') && (
             <TuitionPage
               students={students}
               payments={payments}
@@ -505,7 +518,7 @@ export function App() {
             />
           )}
 
-          {activePage === 'personnel' && isStaff && (
+          {activePage === 'personnel' && canRoleAccessPage(role, 'personnel') && (
             <PersonnelPage
               personnel={personnel}
               activePersonnelId={authSession.personnel?.id || null}

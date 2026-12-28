@@ -35,8 +35,14 @@ const STORAGE_KEYS = {
   payments: 'sibc_payments',
   attendanceLogs: 'sibc_attendance_logs',
   coachName: 'sibc_coach_name_v1',
+} as const;
+
+const SESSION_KEYS = {
+  role: 'sibc_role',
   authSession: 'sibc_auth_session_v2',
 } as const;
+
+const LEGACY_LOCAL_AUTH_KEYS = ['sibc_role', 'sibc_auth_session_v2'] as const;
 
 export const SUPABASE_MEDIA_BUCKET = 'sibc-media';
 export const SUPABASE_MEDIA_TABLE = 'media_gallery';
@@ -281,23 +287,67 @@ export const academyService = {
 
   getAuthSession(): AuthSession {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEYS.authSession);
-      if (!raw) return { role: 'Umum', personnel: null };
-      const parsed = JSON.parse(raw) as AuthSession;
-      if (
-        (parsed.role === 'Admin' || parsed.role === 'Coach') &&
-        parsed.personnel
-      ) {
-        return parsed;
+      // Remove any legacy persistent login keys from localStorage so closing the tab always logs out
+      LEGACY_LOCAL_AUTH_KEYS.forEach((k) => {
+        try {
+          window.localStorage.removeItem(k);
+        } catch {
+          // ignore
+        }
+      });
+
+      const storedRole = window.sessionStorage.getItem(SESSION_KEYS.role);
+      if (storedRole !== 'Admin' && storedRole !== 'Coach') {
+        return { role: 'Umum', personnel: null };
       }
-      return { role: 'Umum', personnel: null };
+
+      const rawSession = window.sessionStorage.getItem(SESSION_KEYS.authSession);
+      if (rawSession) {
+        const parsed = JSON.parse(rawSession) as AuthSession;
+        if (parsed.role === storedRole && parsed.personnel) {
+          return parsed;
+        }
+      }
+
+      return { role: storedRole, personnel: null };
     } catch {
       return { role: 'Umum', personnel: null };
     }
   },
 
   setAuthSession(session: AuthSession) {
-    writeStorage(STORAGE_KEYS.authSession, session);
+    try {
+      LEGACY_LOCAL_AUTH_KEYS.forEach((k) => {
+        try {
+          window.localStorage.removeItem(k);
+        } catch {
+          // ignore
+        }
+      });
+
+      if (session.role === 'Admin' || session.role === 'Coach') {
+        window.sessionStorage.setItem(SESSION_KEYS.role, session.role);
+        window.sessionStorage.setItem(
+          SESSION_KEYS.authSession,
+          JSON.stringify(session)
+        );
+      } else {
+        window.sessionStorage.removeItem(SESSION_KEYS.role);
+        window.sessionStorage.removeItem(SESSION_KEYS.authSession);
+      }
+    } catch {
+      // ignore
+    }
+  },
+
+  clearAuthSession() {
+    try {
+      LEGACY_LOCAL_AUTH_KEYS.forEach((k) => window.localStorage.removeItem(k));
+      window.sessionStorage.removeItem(SESSION_KEYS.role);
+      window.sessionStorage.removeItem(SESSION_KEYS.authSession);
+    } catch {
+      // ignore
+    }
   },
 
   async fetchMediaGallery(): Promise<MediaItem[] | null> {
