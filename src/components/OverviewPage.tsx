@@ -7,7 +7,6 @@ import {
   ClipboardCheck,
   Clock,
   Images,
-  Play,
   ScanBarcode,
   Trophy,
   User,
@@ -52,6 +51,7 @@ import {
   getTotalPoints,
   needsDisciplineAttention,
 } from '../utils/calculations';
+import { MediaRenderer } from './MediaRenderer';
 
 interface OverviewPageProps {
   students: Student[];
@@ -442,37 +442,34 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {publicShowcaseMedia.map((item) => (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                onClick={() => onNavigate({ page: 'gallery', galleryTab: 'gallery' })}
-                className="group text-left rounded-xl overflow-hidden border border-slate-200/80 bg-white hover:border-[#EA580C] transition-colors flex flex-col focus:outline-none"
+                className="group rounded-xl overflow-hidden border border-slate-200/80 bg-white hover:border-[#EA580C] transition-colors flex flex-col"
               >
-                <div className="relative aspect-4/3 bg-slate-100 overflow-hidden w-full">
-                  <img
-                    src={item.thumbnail_url || item.url}
-                    alt={item.judul}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                <div className="relative aspect-4/3 bg-slate-950 overflow-hidden w-full">
+                  <MediaRenderer
+                    media={item}
+                    className="w-full h-full"
+                    interactiveImageHover={item.tipe === 'Foto'}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
-                  {item.tipe === 'Video' && (
-                    <>
-                      <div className="absolute inset-0 flex items-center justify-center">
-                        <span className="w-11 h-11 rounded-full bg-white/95 text-slate-900 flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
-                          <Play className="w-5 h-5 fill-current ml-0.5" />
-                        </span>
-                      </div>
-                      <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/85 text-white font-mono text-[11px] font-semibold tabular-nums">
-                        <Clock className="w-3 h-3 text-[#FB923C]" />
-                        {item.durasi || '03:20'}
-                      </span>
-                    </>
+                  {item.tipe === 'Foto' && (
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
                   )}
-                  <span className="absolute bottom-2.5 left-2.5 text-[11px] font-semibold text-white">
+                  {item.tipe === 'Video' && item.durasi && (
+                    <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/85 text-white font-mono text-[11px] font-semibold tabular-nums">
+                      <Clock className="w-3 h-3 text-[#FB923C]" />
+                      {item.durasi}
+                    </span>
+                  )}
+                  <span className="pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-950/75 text-[10px] font-semibold text-white">
                     {item.kelompok}
                   </span>
                 </div>
-                <div className="p-3.5 space-y-1.5 flex-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ page: 'gallery', galleryTab: 'gallery' })}
+                  className="p-3.5 space-y-1.5 flex-1 text-left focus:outline-none"
+                >
                   <h3 className="text-sm font-bold text-slate-900 leading-snug line-clamp-2 group-hover:text-[#EA580C] transition-colors">
                     {item.judul}
                   </h3>
@@ -480,8 +477,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     {item.kategori_event} · {item.tipe} ·{' '}
                     {formatIndonesianDate(item.tanggal_upload)}
                   </p>
-                </div>
-              </button>
+                </button>
+              </div>
             ))}
           </div>
         </section>
@@ -642,48 +639,54 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {eventGalleryMedia.slice(0, 4).map((item) => (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                onClick={() => onNavigate({ page: 'gallery', galleryTab: 'events' })}
-                className="group text-left rounded-xl overflow-hidden border border-slate-200/80 bg-white hover:border-[#EA580C] transition-colors flex flex-col focus:outline-none"
+                className="group rounded-xl overflow-hidden border border-slate-200/80 bg-white hover:border-[#EA580C] transition-colors flex flex-col"
               >
-                <div className="relative aspect-4/3 bg-slate-100 overflow-hidden w-full">
-                  <img
-                    src={item.thumbnail_url || item.url}
-                    alt={item.judul}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                <div className="relative aspect-4/3 bg-slate-950 overflow-hidden w-full">
+                  <MediaRenderer
+                    media={item}
+                    className="w-full h-full"
+                    interactiveImageHover={item.tipe === 'Foto'}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-slate-950/10 to-transparent" />
+                  {item.tipe === 'Foto' && (
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/70 via-slate-950/10 to-transparent" />
+                  )}
                   <span
-                    className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide shadow-sm ${getEventCategoryBadgeClass(
+                    className={`pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide shadow-sm ${getEventCategoryBadgeClass(
                       item.kategori_event
                     )}`}
                   >
                     {item.kategori_event}
                   </span>
-                  {item.tipe === 'Video' && (
-                    <>
-                      <div className="absolute inset-0 flex items-center justify-center">
-                        <span className="w-10 h-10 rounded-full bg-white/95 text-slate-900 flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
-                          <Play className="w-4 h-4 fill-current ml-0.5" />
-                        </span>
-                      </div>
-                      <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/85 text-white font-mono text-[10px] font-semibold tabular-nums">
-                        <Clock className="w-3 h-3 text-[#FB923C]" />
-                        {item.durasi || '03:30'}
-                      </span>
-                    </>
+                  {item.tipe === 'Video' && item.durasi && (
+                    <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/85 text-white font-mono text-[10px] font-semibold tabular-nums">
+                      <Clock className="w-3 h-3 text-[#FB923C]" />
+                      {item.durasi}
+                    </span>
                   )}
-                  <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-950/80 text-white text-[10px] font-bold">
-                    {item.kelompok}
-                  </span>
+                  {item.tipe === 'Foto' && (
+                    <span className="pointer-events-none absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-950/80 text-white text-[10px] font-bold">
+                      {item.kelompok}
+                    </span>
+                  )}
                 </div>
 
-                <div className="p-3.5 flex flex-col justify-between gap-2.5 flex-1">
-                  <h4 className="text-sm font-bold text-slate-900 leading-snug line-clamp-2 group-hover:text-[#EA580C] transition-colors">
-                    {item.judul}
-                  </h4>
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ page: 'gallery', galleryTab: 'events' })}
+                  className="p-3.5 flex flex-col justify-between gap-2.5 flex-1 text-left focus:outline-none"
+                >
+                  <div className="space-y-1">
+                    <h4 className="text-sm font-bold text-slate-900 leading-snug line-clamp-2 group-hover:text-[#EA580C] transition-colors">
+                      {item.judul}
+                    </h4>
+                    {item.tipe === 'Video' && (
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        {item.kelompok}
+                      </p>
+                    )}
+                  </div>
                   <div className="space-y-1 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
                     <p className="flex items-center gap-1.5 truncate">
                       <Calendar className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
@@ -694,8 +697,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       <span className="truncate">{item.uploader}</span>
                     </p>
                   </div>
-                </div>
-              </button>
+                </button>
+              </div>
             ))}
           </div>
         )}
@@ -892,34 +895,24 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {recentMedia.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onNavigate({ page: 'gallery', galleryTab: 'gallery' })}
-                  className="group text-left space-y-2 focus:outline-none"
-                >
-                  <div className="relative aspect-4/3 rounded-xl overflow-hidden bg-slate-100">
-                    <img
-                      src={item.thumbnail_url || item.url}
-                      alt={item.judul}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                <div key={item.id} className="group space-y-2">
+                  <div className="relative aspect-4/3 rounded-xl overflow-hidden bg-slate-950">
+                    <MediaRenderer
+                      media={item}
+                      className="w-full h-full"
+                      interactiveImageHover={item.tipe === 'Foto'}
                     />
-                    {item.tipe === 'Video' && (
-                      <>
-                        <div className="absolute inset-0 bg-slate-900/35 flex items-center justify-center">
-                          <span className="w-9 h-9 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-sm">
-                            <Play className="w-4 h-4 fill-current ml-0.5" />
-                          </span>
-                        </div>
-                        {item.durasi && (
-                          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/80 text-white font-mono text-[10px] font-semibold">
-                            {item.durasi}
-                          </span>
-                        )}
-                      </>
+                    {item.tipe === 'Video' && item.durasi && (
+                      <span className="pointer-events-none absolute top-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/80 text-white font-mono text-[10px] font-semibold">
+                        {item.durasi}
+                      </span>
                     )}
                   </div>
-                  <div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({ page: 'gallery', galleryTab: 'gallery' })}
+                    className="block w-full text-left focus:outline-none"
+                  >
                     <p className="text-xs font-semibold text-slate-900 line-clamp-1 group-hover:text-[#EA580C] transition-colors">
                       {item.judul}
                     </p>
@@ -927,8 +920,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       {item.kelompok} · {item.kategori_event} ·{' '}
                       {formatIndonesianDate(item.tanggal_upload)}
                     </p>
-                  </div>
-                </button>
+                  </button>
+                </div>
               ))}
             </div>
           </div>

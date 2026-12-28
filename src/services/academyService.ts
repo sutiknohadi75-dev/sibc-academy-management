@@ -22,6 +22,8 @@ import {
 } from '../data/seedData';
 import { SEED_STUDENTS } from '../data/seedStudents';
 
+import { formatFileSizeMb, LOCAL_VIDEO_MAX_BYTES } from '../utils/media';
+
 const STORAGE_KEYS = {
   students: 'sibc_students_v1',
   studentPhotos: 'sibc_student_photos_v1',
@@ -36,11 +38,31 @@ const STORAGE_KEYS = {
   authSession: 'sibc_auth_session_v2',
 } as const;
 
+export const SUPABASE_MEDIA_BUCKET = 'sibc-media';
+
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+
 export const isSupabaseConfigured = Boolean(
   import.meta.env.VITE_DATA_PROVIDER === 'supabase' &&
-    import.meta.env.VITE_SUPABASE_URL &&
-    import.meta.env.VITE_SUPABASE_ANON_KEY
+    SUPABASE_URL &&
+    SUPABASE_ANON_KEY
 );
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Gagal membaca file media.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file media.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function readStorage<T>(key: string, fallback: () => T): T {
   try {
@@ -219,6 +241,55 @@ export const academyService = {
 
   setAuthSession(session: AuthSession) {
     writeStorage(STORAGE_KEYS.authSession, session);
+  },
+
+  async uploadMediaFile(
+    file: File,
+    mediaType: 'Foto' | 'Video'
+  ): Promise<{ url: string; storage: 'supabase' | 'local' }> {
+    if (isSupabaseConfigured) {
+      const folder = mediaType === 'Video' ? 'videos' : 'photos';
+      const safeName = file.name
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      const objectPath = `${folder}/${Date.now()}-${safeName || 'media'}`;
+      const uploadUrl = `${SUPABASE_URL}/storage/v1/object/${SUPABASE_MEDIA_BUCKET}/${objectPath}`;
+
+      const res = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': file.type || 'application/octet-stream',
+          'x-upsert': 'true',
+        },
+        body: file,
+      });
+
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        throw new Error(
+          `Gagal mengunggah ke Supabase Storage (${SUPABASE_MEDIA_BUCKET}): ${
+            res.status
+          }${detail ? ` — ${detail}` : ''}`
+        );
+      }
+
+      const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/${SUPABASE_MEDIA_BUCKET}/${objectPath}`;
+      return { url: publicUrl, storage: 'supabase' };
+    }
+
+    if (mediaType === 'Video' && file.size > LOCAL_VIDEO_MAX_BYTES) {
+      throw new Error(
+        `Ukuran file video (${formatFileSizeMb(
+          file.size
+        )}) melebihi batas 3 MB untuk mode lokal (localStorage). Gunakan kolom Link Video (YouTube / Google Drive / URL .mp4) atau aktifkan Supabase Storage.`
+      );
+    }
+
+    const dataUrl = await readFileAsDataUrl(file);
+    return { url: dataUrl, storage: 'local' };
   },
 
   resetToSeed() {
