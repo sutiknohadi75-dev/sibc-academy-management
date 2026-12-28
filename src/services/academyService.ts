@@ -39,6 +39,7 @@ const STORAGE_KEYS = {
 } as const;
 
 export const SUPABASE_MEDIA_BUCKET = 'sibc-media';
+export const SUPABASE_MEDIA_TABLE = 'media_gallery';
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -48,6 +49,62 @@ export const isSupabaseConfigured = Boolean(
     SUPABASE_URL &&
     SUPABASE_ANON_KEY
 );
+
+function getSupabaseHeaders(extra?: Record<string, string>): Record<string, string> {
+  return {
+    apikey: SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    ...extra,
+  };
+}
+
+interface SupabaseMediaRow {
+  id: string | number;
+  judul?: string | null;
+  tipe?: string | null;
+  kelompok?: string | null;
+  kategori_event?: string | null;
+  url?: string | null;
+  thumbnail_url?: string | null;
+  uploader?: string | null;
+  durasi?: string | null;
+  tanggal_upload?: string | null;
+  created_at?: string | null;
+}
+
+function mapSupabaseMediaRow(row: SupabaseMediaRow): MediaItem {
+  const tipe: MediaItem['tipe'] = row.tipe === 'Video' ? 'Video' : 'Foto';
+  const kategoriRaw = row.kategori_event || 'Latihan Rutin';
+  const validCategories: MediaItem['kategori_event'][] = [
+    'Latihan Rutin',
+    'Sparring',
+    'Turnamen',
+    'Event',
+  ];
+  const kategori_event = validCategories.includes(
+    kategoriRaw as MediaItem['kategori_event']
+  )
+    ? (kategoriRaw as MediaItem['kategori_event'])
+    : 'Latihan Rutin';
+  const url = row.url || '';
+  const tanggalFallback = row.created_at
+    ? String(row.created_at).slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+
+  return {
+    id: String(row.id),
+    judul: row.judul || 'Dokumentasi SIBC',
+    tipe,
+    kelompok: row.kelompok || 'SIBA U14 PA',
+    kategori_event,
+    tanggal_upload: row.tanggal_upload || tanggalFallback,
+    uploader: row.uploader || 'Admin SIBC',
+    url,
+    thumbnail_url:
+      row.thumbnail_url || (tipe === 'Foto' ? url : undefined),
+    durasi: row.durasi || undefined,
+  };
+}
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -243,6 +300,91 @@ export const academyService = {
     writeStorage(STORAGE_KEYS.authSession, session);
   },
 
+  async fetchMediaGallery(): Promise<MediaItem[] | null> {
+    if (!isSupabaseConfigured) return null;
+
+    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_MEDIA_TABLE}?select=*&order=created_at.desc`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: getSupabaseHeaders({ Accept: 'application/json' }),
+    });
+
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(
+        `Gagal memuat tabel ${SUPABASE_MEDIA_TABLE}: ${res.status}${
+          detail ? ` — ${detail}` : ''
+        }`
+      );
+    }
+
+    const rows = (await res.json()) as SupabaseMediaRow[];
+    const mapped = Array.isArray(rows) ? rows.map(mapSupabaseMediaRow) : [];
+    writeStorage(STORAGE_KEYS.media, mapped);
+    return mapped;
+  },
+
+  async createMediaRecord(item: MediaItem): Promise<MediaItem> {
+    if (!isSupabaseConfigured) return item;
+
+    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_MEDIA_TABLE}`;
+    const payload = {
+      judul: item.judul,
+      tipe: item.tipe,
+      kelompok: item.kelompok,
+      kategori_event: item.kategori_event,
+      url: item.url,
+      uploader: item.uploader,
+      durasi: item.durasi ?? null,
+      tanggal_upload: item.tanggal_upload,
+    };
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: getSupabaseHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      }),
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(
+        `Gagal menyimpan metadata ke tabel ${SUPABASE_MEDIA_TABLE}: ${res.status}${
+          detail ? ` — ${detail}` : ''
+        }`
+      );
+    }
+
+    const inserted = (await res.json()) as SupabaseMediaRow[];
+    if (Array.isArray(inserted) && inserted.length > 0) {
+      return mapSupabaseMediaRow(inserted[0]);
+    }
+    return item;
+  },
+
+  async deleteMediaRecord(id: string): Promise<void> {
+    if (!isSupabaseConfigured) return;
+
+    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_MEDIA_TABLE}?id=eq.${encodeURIComponent(
+      id
+    )}`;
+    const res = await fetch(endpoint, {
+      method: 'DELETE',
+      headers: getSupabaseHeaders(),
+    });
+
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(
+        `Gagal menghapus data dari tabel ${SUPABASE_MEDIA_TABLE}: ${res.status}${
+          detail ? ` — ${detail}` : ''
+        }`
+      );
+    }
+  },
+
   async uploadMediaFile(
     file: File,
     mediaType: 'Foto' | 'Video'
@@ -258,12 +400,10 @@ export const academyService = {
 
       const res = await fetch(uploadUrl, {
         method: 'POST',
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        headers: getSupabaseHeaders({
           'Content-Type': file.type || 'application/octet-stream',
           'x-upsert': 'true',
-        },
+        }),
         body: file,
       });
 

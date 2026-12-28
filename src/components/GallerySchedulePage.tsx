@@ -38,6 +38,7 @@ import {
   academyService,
   isSupabaseConfigured,
   SUPABASE_MEDIA_BUCKET,
+  SUPABASE_MEDIA_TABLE,
 } from '../services/academyService';
 import { formatIndonesianDate } from '../utils/calculations';
 import {
@@ -55,7 +56,7 @@ interface GallerySchedulePageProps {
   coachName: string;
   initialTab?: GalleryTab;
   onAddMedia: (item: MediaItem) => void;
-  onDeleteMedia: (id: string) => void;
+  onDeleteMedia: (id: string) => Promise<void> | void;
   onAddSchedule: (schedule: TrainingSchedule) => void;
   onDeleteSchedule: (id: string) => void;
   onNotify: (text: string, type: 'success' | 'error') => void;
@@ -111,6 +112,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
   const [mUploadWarning, setMUploadWarning] = useState('');
   const [mUploadError, setMUploadError] = useState('');
   const [mUploading, setMUploading] = useState(false);
+  const [deletingMediaId, setDeletingMediaId] = useState<string | null>(null);
 
   const [schedOpen, setSchedOpen] = useState(false);
   const [sHari, setSHari] = useState<DayOfWeek>('Senin');
@@ -293,7 +295,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
             : GALLERY_IMAGES.dribble;
       }
 
-      const item: MediaItem = {
+      const draftItem: MediaItem = {
         id: `med-${Date.now()}`,
         judul: mJudul.trim(),
         tipe: mTipe,
@@ -306,19 +308,21 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
         durasi: mTipe === 'Video' ? mDurasi.trim() || undefined : undefined,
       };
 
-      onAddMedia(item);
+      const savedItem = await academyService.createMediaRecord(draftItem);
+      onAddMedia(savedItem);
 
-      const suffix =
-        storageLabel === 'supabase'
-          ? ` (tersimpan di Supabase Storage: ${SUPABASE_MEDIA_BUCKET})`
-          : storageLabel === 'link'
-          ? ' (via Link Video)'
-          : '';
+      const suffix = isSupabaseConfigured
+        ? storageLabel === 'supabase'
+          ? ` (tersimpan di Supabase ${SUPABASE_MEDIA_BUCKET} & ${SUPABASE_MEDIA_TABLE})`
+          : ` (tersimpan di Supabase ${SUPABASE_MEDIA_TABLE})`
+        : storageLabel === 'link'
+        ? ' (via Link Video)'
+        : '';
 
       onNotify(
         uploadMode === 'event'
-          ? `Dokumentasi event "${item.judul}" berhasil ditambahkan ke Galeri Event${suffix}.`
-          : `Media "${item.judul}" berhasil diunggah${suffix}.`,
+          ? `Dokumentasi event "${savedItem.judul}" berhasil ditambahkan ke Galeri Event${suffix}.`
+          : `Media "${savedItem.judul}" berhasil diunggah${suffix}.`,
         'success'
       );
       setUploadOpen(false);
@@ -330,6 +334,25 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
       onNotify(msg, 'error');
     } finally {
       setMUploading(false);
+    }
+  };
+
+  const handleDeleteMediaClick = async (id: string, isEvent: boolean) => {
+    setDeletingMediaId(id);
+    try {
+      await onDeleteMedia(id);
+      onNotify(
+        isEvent
+          ? 'Dokumentasi event berhasil dihapus.'
+          : 'Media berhasil dihapus.',
+        'success'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal menghapus media.';
+      onNotify(msg, 'error');
+    } finally {
+      setDeletingMediaId(null);
     }
   };
 
@@ -596,14 +619,16 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                   {isStaff && (
                     <button
                       type="button"
-                      onClick={() => {
-                        onDeleteMedia(item.id);
-                        onNotify('Media berhasil dihapus.', 'success');
-                      }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 shrink-0"
+                      disabled={deletingMediaId === item.id}
+                      onClick={() => handleDeleteMediaClick(item.id, false)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 shrink-0"
                       title="Hapus Media"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      {deletingMediaId === item.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-4 h-4" />
+                      )}
                     </button>
                   )}
                 </div>
@@ -693,14 +718,16 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                       {isStaff && (
                         <button
                           type="button"
-                          onClick={() => {
-                            onDeleteMedia(item.id);
-                            onNotify('Dokumentasi event berhasil dihapus.', 'success');
-                          }}
-                          className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 shrink-0"
+                          disabled={deletingMediaId === item.id}
+                          onClick={() => handleDeleteMediaClick(item.id, true)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 shrink-0"
                           title="Hapus Dokumentasi Event"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {deletingMediaId === item.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
                         </button>
                       )}
                     </div>
@@ -882,11 +909,15 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                 <div>
                   {isSupabaseConfigured ? (
                     <p>
-                      <strong className="text-slate-800">Supabase Storage aktif</strong> — file foto/video akan diunggah ke bucket publik{' '}
+                      <strong className="text-slate-800">Supabase aktif</strong> — file foto/video akan diunggah ke bucket publik{' '}
                       <code className="font-mono font-semibold text-slate-900">
                         {SUPABASE_MEDIA_BUCKET}
                       </code>{' '}
-                      dan disimpan sebagai Public URL.
+                      dan metadata-nya disimpan otomatis ke tabel{' '}
+                      <code className="font-mono font-semibold text-slate-900">
+                        {SUPABASE_MEDIA_TABLE}
+                      </code>
+                      .
                     </p>
                   ) : (
                     <p>

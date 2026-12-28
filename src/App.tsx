@@ -16,7 +16,7 @@ import type {
   TrainingSchedule,
   TuitionPayment,
 } from './types';
-import { academyService } from './services/academyService';
+import { academyService, isSupabaseConfigured } from './services/academyService';
 import { AcademyLogo } from './components/AcademyLogo';
 import { ArchivePage } from './components/ArchivePage';
 import { BarcodeAttendancePage } from './components/BarcodeAttendancePage';
@@ -98,6 +98,25 @@ export function App() {
   useEffect(() => academyService.saveAttendanceLogs(attendanceLogs), [attendanceLogs]);
   useEffect(() => academyService.setAuthSession(authSession), [authSession]);
   useEffect(() => academyService.setCoachName(coachName), [coachName]);
+
+  // Sync media_gallery from Supabase on initial load when VITE_DATA_PROVIDER=supabase
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let cancelled = false;
+    academyService
+      .fetchMediaGallery()
+      .then((remoteMedia) => {
+        if (!cancelled && remoteMedia) {
+          setMedia(remoteMedia);
+        }
+      })
+      .catch((err) => {
+        console.warn('Gagal memuat media_gallery dari Supabase, menggunakan fallback lokal:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Guard: if role reverts to Umum while on a staff-only page, bounce to overview
   useEffect(() => {
@@ -231,7 +250,8 @@ export function App() {
     setMedia((prev) => [item, ...prev]);
   }, []);
 
-  const handleDeleteMedia = useCallback((id: string) => {
+  const handleDeleteMedia = useCallback(async (id: string) => {
+    await academyService.deleteMediaRecord(id);
     setMedia((prev) => prev.filter((m) => m.id !== id));
   }, []);
 
