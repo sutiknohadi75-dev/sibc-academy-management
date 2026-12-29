@@ -146,29 +146,81 @@ export function App() {
   useEffect(() => academyService.setAuthSession(authSession), [authSession]);
   useEffect(() => academyService.setCoachName(coachName), [coachName]);
 
-  // Sync media_gallery from Supabase on load + Realtime WebSocket & periodic sync when VITE_DATA_PROVIDER=supabase
+  // Sync all 13 tables from Supabase on load + Unified Realtime WebSocket & periodic sync when VITE_DATA_PROVIDER=supabase
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let cancelled = false;
 
     academyService
-      .fetchMediaGallery()
-      .then((remoteMedia) => {
-        if (!cancelled && remoteMedia) {
-          setMedia(remoteMedia);
+      .fetchAllRemote()
+      .then((snap) => {
+        if (cancelled || !snap) return;
+        if (snap.students && snap.students.length > 0) setStudents(snap.students);
+        if (snap.studentPhotos && Object.keys(snap.studentPhotos).length > 0) {
+          setStudentPhotos(snap.studentPhotos);
+        }
+        if (snap.evaluations && snap.evaluations.length > 0) {
+          setEvaluations(snap.evaluations);
+        }
+        if (snap.documents && snap.documents.length > 0) {
+          setDocuments(snap.documents);
+        }
+        if (snap.media) setMedia(snap.media);
+        if (snap.schedules && snap.schedules.length > 0) {
+          setSchedules(snap.schedules);
+        }
+        if (snap.personnel && snap.personnel.length > 0) {
+          setPersonnel(snap.personnel);
+        }
+        if (snap.payments && snap.payments.length > 0) {
+          setPayments(snap.payments);
+        }
+        if (snap.attendanceLogs && snap.attendanceLogs.length > 0) {
+          setAttendanceLogs(snap.attendanceLogs);
+        }
+        if (snap.coachProfiles && snap.coachProfiles.length > 0) {
+          setCoachProfiles(snap.coachProfiles);
+        }
+        if (snap.coachAttendanceLogs && snap.coachAttendanceLogs.length > 0) {
+          setCoachAttendanceLogs(snap.coachAttendanceLogs);
+        }
+        if (snap.coachPayroll && snap.coachPayroll.length > 0) {
+          setCoachPayroll(snap.coachPayroll);
+        }
+        if (snap.visibleReportParams) {
+          setVisibleReportParams(snap.visibleReportParams);
+        }
+        if (snap.waAutoConfig) {
+          setWaAutoConfig(snap.waAutoConfig);
         }
       })
       .catch((err) => {
-        console.warn('Gagal memuat media_gallery dari Supabase, menggunakan fallback lokal:', err);
+        console.warn('Gagal memuat data dari Supabase, menggunakan fallback lokal:', err);
       });
 
-    const unsubscribeRealtime = academyService.subscribeMediaGalleryRealtime(
-      (remoteMedia) => {
-        if (!cancelled) {
-          setMedia(remoteMedia);
+    const unsubscribeRealtime = academyService.subscribeAllRealtime({
+      onStudents: (rows) => !cancelled && setStudents(rows),
+      onStudentPhotos: (map) => !cancelled && setStudentPhotos(map),
+      onEvaluations: (rows) => !cancelled && setEvaluations(rows),
+      onDocuments: (rows) => !cancelled && setDocuments(rows),
+      onMedia: (rows) => !cancelled && setMedia(rows),
+      onSchedules: (rows) => !cancelled && setSchedules(rows),
+      onPersonnel: (rows) => !cancelled && setPersonnel(rows),
+      onPayments: (rows) => !cancelled && setPayments(rows),
+      onAttendanceLogs: (rows) => !cancelled && setAttendanceLogs(rows),
+      onCoachProfiles: (rows) => !cancelled && setCoachProfiles(rows),
+      onCoachAttendanceLogs: (rows) => !cancelled && setCoachAttendanceLogs(rows),
+      onCoachPayroll: (rows) => !cancelled && setCoachPayroll(rows),
+      onAppSettings: (settings) => {
+        if (cancelled) return;
+        if (settings.visibleReportParams) {
+          setVisibleReportParams(settings.visibleReportParams);
         }
-      }
-    );
+        if (settings.waAutoConfig) {
+          setWaAutoConfig(settings.waAutoConfig);
+        }
+      },
+    });
 
     return () => {
       cancelled = true;
@@ -267,31 +319,40 @@ export function App() {
       }
       return [...prev, evaluation];
     });
+    void academyService.upsertEvaluations([evaluation]);
     if (evaluation.tinggi_cm > 0 || evaluation.berat_kg > 0) {
-      setStudents((prev) =>
-        prev.map((s) =>
-          s.nomor_id === evaluation.nomor_id
-            ? {
-                ...s,
-                tinggi_cm: evaluation.tinggi_cm > 0 ? evaluation.tinggi_cm : s.tinggi_cm,
-                berat_kg: evaluation.berat_kg > 0 ? evaluation.berat_kg : s.berat_kg,
-              }
-            : s
-        )
-      );
+      setStudents((prev) => {
+        let changedStudent: Student | null = null;
+        const next = prev.map((s) => {
+          if (s.nomor_id !== evaluation.nomor_id) return s;
+          changedStudent = {
+            ...s,
+            tinggi_cm: evaluation.tinggi_cm > 0 ? evaluation.tinggi_cm : s.tinggi_cm,
+            berat_kg: evaluation.berat_kg > 0 ? evaluation.berat_kg : s.berat_kg,
+          };
+          return changedStudent;
+        });
+        if (changedStudent) {
+          void academyService.upsertStudents([changedStudent]);
+        }
+        return next;
+      });
     }
   }, []);
 
   const handleAddStudent = useCallback((student: Student) => {
     setStudents((prev) => [student, ...prev]);
+    void academyService.upsertStudents([student]);
   }, []);
 
   const handleUpdateStudent = useCallback((student: Student) => {
     setStudents((prev) => prev.map((s) => (s.id === student.id ? student : s)));
+    void academyService.upsertStudents([student]);
   }, []);
 
   const handleDeleteStudent = useCallback((id: string) => {
     setStudents((prev) => prev.filter((s) => s.id !== id));
+    void academyService.deleteStudentRecord(id);
   }, []);
 
   const handleSaveStudentPhoto = useCallback(
@@ -305,6 +366,11 @@ export function App() {
         }
         return next;
       });
+      if (photoDataUrl) {
+        void academyService.upsertStudentPhoto(nomorId, photoDataUrl);
+      } else {
+        void academyService.deleteStudentPhoto(nomorId);
+      }
     },
     []
   );
@@ -316,29 +382,39 @@ export function App() {
       imported.forEach((s) => map.set(s.nomor_id, s));
       return Array.from(map.values());
     });
+    void academyService.upsertStudents(imported);
   }, []);
 
   const handleSyncAutoKu = useCallback(() => {
     const curYear = getCurrentYearWib();
-    setStudents((prev) =>
-      prev.map((s) => {
+    setStudents((prev) => {
+      const changed: Student[] = [];
+      const next = prev.map((s) => {
         if (!s.tahun_kelahiran || s.tahun_kelahiran < 1990) return s;
         const nextAge = computeAge(s.tahun_kelahiran, curYear);
         const nextKu = getAutoKU(s.tahun_kelahiran, s.gender, curYear);
         if (s.kelompok !== nextKu || s.umur !== nextAge) {
-          return { ...s, umur: nextAge, kelompok: nextKu };
+          const updated = { ...s, umur: nextAge, kelompok: nextKu };
+          changed.push(updated);
+          return updated;
         }
         return s;
-      })
-    );
+      });
+      if (changed.length > 0) {
+        void academyService.upsertStudents(changed);
+      }
+      return next;
+    });
   }, []);
 
   const handleAddDocument = useCallback((doc: StudentDocument) => {
     setDocuments((prev) => [doc, ...prev]);
+    void academyService.upsertDocument(doc);
   }, []);
 
   const handleDeleteDocument = useCallback((id: string) => {
     setDocuments((prev) => prev.filter((d) => d.id !== id));
+    void academyService.deleteDocumentRecord(id);
   }, []);
 
   const handleAddMedia = useCallback((item: MediaItem) => {
@@ -352,22 +428,27 @@ export function App() {
 
   const handleAddSchedule = useCallback((schedule: TrainingSchedule) => {
     setSchedules((prev) => [...prev, schedule]);
+    void academyService.upsertSchedule(schedule);
   }, []);
 
   const handleUpdateSchedule = useCallback((schedule: TrainingSchedule) => {
     setSchedules((prev) => prev.map((s) => (s.id === schedule.id ? schedule : s)));
+    void academyService.upsertSchedule(schedule);
   }, []);
 
   const handleDeleteSchedule = useCallback((id: string) => {
     setSchedules((prev) => prev.filter((s) => s.id !== id));
+    void academyService.deleteScheduleRecord(id);
   }, []);
 
   const handleAddPersonnel = useCallback((person: Personnel) => {
     setPersonnel((prev) => [person, ...prev]);
+    void academyService.upsertPersonnel(person);
   }, []);
 
   const handleDeletePersonnel = useCallback((id: string) => {
     setPersonnel((prev) => prev.filter((p) => p.id !== id));
+    void academyService.deletePersonnelRecord(id);
   }, []);
 
   const handleUpsertPayment = useCallback((payment: TuitionPayment) => {
@@ -396,26 +477,32 @@ export function App() {
 
   const handleDeletePayment = useCallback((uniqueKey: string) => {
     setPayments((prev) => prev.filter((p) => p.unique_key !== uniqueKey));
+    void academyService.deleteTuitionPayment(uniqueKey);
   }, []);
 
   const handleAddAttendanceLog = useCallback((log: AttendanceLog) => {
     setAttendanceLogs((prev) => [log, ...prev]);
+    void academyService.upsertAttendanceLog(log);
   }, []);
 
   const handleDeleteAttendanceLog = useCallback((id: string) => {
     setAttendanceLogs((prev) => prev.filter((l) => l.id !== id));
+    void academyService.deleteAttendanceLogRecord(id);
   }, []);
 
   const handleUpdateCoachProfile = useCallback((coach: CoachProfile) => {
     setCoachProfiles((prev) => prev.map((c) => (c.id === coach.id ? coach : c)));
+    void academyService.upsertCoachProfiles([coach]);
   }, []);
 
   const handleAddCoachAttendanceLog = useCallback((log: CoachAttendanceLog) => {
     setCoachAttendanceLogs((prev) => [log, ...prev]);
+    void academyService.upsertCoachAttendanceLog(log);
   }, []);
 
   const handleDeleteCoachAttendanceLog = useCallback((id: string) => {
     setCoachAttendanceLogs((prev) => prev.filter((l) => l.id !== id));
+    void academyService.deleteCoachAttendanceLogRecord(id);
   }, []);
 
   const handleUpsertCoachPayroll = useCallback((record: CoachPayrollRecord) => {
@@ -428,6 +515,7 @@ export function App() {
       }
       return [...prev, record];
     });
+    void academyService.upsertCoachPayrollRecords([record]);
   }, []);
 
   const handleBulkImportCoachPayroll = useCallback(
@@ -439,9 +527,21 @@ export function App() {
         updatedRecords.forEach((r) => map.set(r.unique_key, r));
         return Array.from(map.values());
       });
+      void academyService.upsertCoachProfiles(updatedCoaches);
+      void academyService.upsertCoachPayrollRecords(updatedRecords);
     },
     []
   );
+
+  const handleChangeVisibleReportParams = useCallback((params: SkillParamKey[]) => {
+    setVisibleReportParams(params);
+    void academyService.upsertAppSetting('visible_report_params', params);
+  }, []);
+
+  const handleUpdateWaAutoConfig = useCallback((config: WaAutoConfig) => {
+    setWaAutoConfig(config);
+    void academyService.upsertAppSetting('wa_auto_config', config);
+  }, []);
 
   const meta = PAGE_META[activePage];
 
@@ -560,7 +660,7 @@ export function App() {
               evaluations={evaluations}
               coachName={coachName}
               visibleReportParams={visibleReportParams}
-              onChangeVisibleReportParams={setVisibleReportParams}
+              onChangeVisibleReportParams={handleChangeVisibleReportParams}
               onCoachNameChange={setCoachName}
               onSaveEvaluation={handleSaveEvaluation}
               onNavigate={handleNavigate}
@@ -706,7 +806,7 @@ export function App() {
               attendanceLogs={attendanceLogs}
               role={role}
               visibleReportParams={visibleReportParams}
-              onChangeVisibleReportParams={setVisibleReportParams}
+              onChangeVisibleReportParams={handleChangeVisibleReportParams}
               onNavigate={handleNavigate}
               onNotify={notify}
               initialStudentId={focusStudentId}
@@ -749,7 +849,7 @@ export function App() {
               role={role}
               actorName={authSession.personnel?.nama || role}
               waAutoConfig={waAutoConfig}
-              onUpdateWaAutoConfig={setWaAutoConfig}
+              onUpdateWaAutoConfig={handleUpdateWaAutoConfig}
               onUpdateStudent={handleUpdateStudent}
               onUpsertPayment={handleUpsertPayment}
               onBulkUpsertPayments={handleBulkUpsertPayments}

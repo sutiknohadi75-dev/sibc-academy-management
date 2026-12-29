@@ -74,6 +74,27 @@ export const SUPABASE_MEDIA_BUCKET = 'sibc-media';
 export const SUPABASE_MEDIA_TABLE = 'media_gallery';
 export const SUPABASE_TUITION_TABLE = 'tuition_payments';
 
+export const SUPABASE_TABLES = {
+  students: 'students',
+  studentPhotos: 'student_photos',
+  evaluations: 'evaluations',
+  documents: 'student_documents',
+  media: SUPABASE_MEDIA_TABLE,
+  schedules: 'training_schedules',
+  personnel: 'personnel',
+  payments: SUPABASE_TUITION_TABLE,
+  attendanceLogs: 'attendance_logs',
+  coachProfiles: 'coach_profiles',
+  coachAttendanceLogs: 'coach_attendance_logs',
+  coachPayroll: 'coach_payroll',
+  appSettings: 'app_settings',
+} as const;
+
+export type SupabaseTableName =
+  (typeof SUPABASE_TABLES)[keyof typeof SUPABASE_TABLES];
+
+const ALL_SUPABASE_TABLES: SupabaseTableName[] = Object.values(SUPABASE_TABLES);
+
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
@@ -89,6 +110,70 @@ function getSupabaseHeaders(extra?: Record<string, string>): Record<string, stri
     Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
     ...extra,
   };
+}
+
+async function supabaseSelect<T>(table: string, query = 'select=*'): Promise<T[] | null> {
+  if (!isSupabaseConfigured) return null;
+  const endpoint = `${SUPABASE_URL}/rest/v1/${table}?${query}`;
+  const res = await fetch(endpoint, {
+    method: 'GET',
+    headers: getSupabaseHeaders({ Accept: 'application/json' }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Gagal memuat tabel ${table}: ${res.status}${detail ? ` — ${detail}` : ''}`);
+  }
+  const rows = (await res.json()) as T[];
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function supabaseUpsert(
+  table: string,
+  rows: Record<string, unknown>[],
+  onConflict?: string
+): Promise<boolean> {
+  if (!isSupabaseConfigured || rows.length === 0) return false;
+  const conflictQuery = onConflict ? `?on_conflict=${encodeURIComponent(onConflict)}` : '';
+  const endpoint = `${SUPABASE_URL}/rest/v1/${table}${conflictQuery}`;
+  const CHUNK_SIZE = 200;
+
+  try {
+    for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+      const chunk = rows.slice(i, i + CHUNK_SIZE);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: getSupabaseHeaders({
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        }),
+        body: JSON.stringify(chunk),
+      });
+      if (!res.ok) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function supabaseDelete(
+  table: string,
+  column: string,
+  value: string
+): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+  const endpoint = `${SUPABASE_URL}/rest/v1/${table}?${encodeURIComponent(
+    column
+  )}=eq.${encodeURIComponent(value)}`;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'DELETE',
+      headers: getSupabaseHeaders(),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 interface SupabaseMediaRow {
@@ -122,9 +207,149 @@ function mapSupabaseMediaRow(row: SupabaseMediaRow): MediaItem {
     tanggal_upload: row.tanggal_upload || tanggalFallback,
     uploader: row.uploader || 'Admin SGBA',
     url,
-    thumbnail_url:
-      row.thumbnail_url || (tipe === 'Foto' ? url : undefined),
+    thumbnail_url: row.thumbnail_url || (tipe === 'Foto' ? url : undefined),
     durasi: row.durasi || undefined,
+  };
+}
+
+function mapSupabaseStudentRow(row: Record<string, unknown>): Student {
+  const tahunKelahiran = Number(row.tahun_kelahiran ?? 2012);
+  const umur =
+    typeof row.umur === 'number' && Number.isFinite(row.umur)
+      ? row.umur
+      : computeAge(tahunKelahiran, CURRENT_YEAR);
+
+  return {
+    id: String(row.id),
+    nomor_id: String(row.nomor_id ?? ''),
+    nomor_punggung: String(row.nomor_punggung ?? ''),
+    nama: String(row.nama ?? ''),
+    tahun_kelahiran: tahunKelahiran,
+    umur,
+    gender: row.gender === 'Putri' ? 'Putri' : 'Putra',
+    kelompok: String(row.kelompok ?? ''),
+    kelompok_awal: String(row.kelompok_awal ?? row.kelompok ?? ''),
+    status_aktif:
+      row.status_aktif === 'Draft/Placeholder' ? 'Draft/Placeholder' : 'Aktif',
+    posisi: (row.posisi as Student['posisi']) || undefined,
+    tinggi_cm:
+      row.tinggi_cm !== null && row.tinggi_cm !== undefined
+        ? Number(row.tinggi_cm)
+        : undefined,
+    berat_kg:
+      row.berat_kg !== null && row.berat_kg !== undefined
+        ? Number(row.berat_kg)
+        : undefined,
+    no_whatsapp: row.no_whatsapp ? String(row.no_whatsapp) : undefined,
+    catatan_data: row.catatan_data ? String(row.catatan_data) : undefined,
+  };
+}
+
+function mapSupabaseEvaluationRow(row: Record<string, unknown>): Evaluation {
+  return {
+    id: String(row.id),
+    unique_key: String(row.unique_key ?? ''),
+    nomor_id: String(row.nomor_id ?? ''),
+    tahun_ajaran: String(row.tahun_ajaran ?? DEFAULT_ACADEMIC_YEAR),
+    quarter: (row.quarter as Evaluation['quarter']) || 'Q1',
+    semester: row.semester === 'GENAP' ? 'GENAP' : 'GANJIL',
+    pass_technik: Number(row.pass_technik ?? 5),
+    pass_power: Number(row.pass_power ?? 5),
+    pass_accuracy: Number(row.pass_accuracy ?? 5),
+    dribble_speed: Number(row.dribble_speed ?? 5),
+    dribble_skills: Number(row.dribble_skills ?? 5),
+    shoot_basic: Number(row.shoot_basic ?? 5),
+    shoot_layup: Number(row.shoot_layup ?? 5),
+    shoot_under_basket: Number(row.shoot_under_basket ?? 5),
+    ability_agility: Number(row.ability_agility ?? 5),
+    ability_speed: Number(row.ability_speed ?? 5),
+    ability_jump: Number(row.ability_jump ?? 5),
+    ability_acceleration: Number(row.ability_acceleration ?? 5),
+    ability_power: Number(row.ability_power ?? 5),
+    mentality_attitude: Number(row.mentality_attitude ?? 5),
+    mentality_discipline: Number(row.mentality_discipline ?? 5),
+    jumlah_hadir: Number(row.jumlah_hadir ?? 0),
+    jumlah_jadwal: Number(row.jumlah_jadwal ?? 12),
+    keterlambatan: Number(row.keterlambatan ?? 0),
+    coach_name: String(row.coach_name ?? ''),
+    catatan_coach: String(row.catatan_coach ?? ''),
+    tinggi_cm: Number(row.tinggi_cm ?? 0),
+    berat_kg: Number(row.berat_kg ?? 0),
+    updated_at: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
+function mapSupabaseTuitionRow(row: Record<string, unknown>): TuitionPayment {
+  const metode =
+    row.metode === 'QRIS' || row.metode === 'Tunai' ? row.metode : 'Transfer';
+  return {
+    id: String(row.id ?? row.unique_key),
+    unique_key: String(row.unique_key ?? ''),
+    nomor_id: String(row.nomor_id ?? ''),
+    bulan: Number(row.bulan ?? 1),
+    tahun: Number(row.tahun ?? CURRENT_YEAR),
+    nominal: Number(row.nominal ?? 150000),
+    status: 'Lunas',
+    metode,
+    tanggal_bayar: String(row.tanggal_bayar ?? getTodayWibIsoDate()),
+    waktu_bayar_wib: row.waktu_bayar_wib ? String(row.waktu_bayar_wib) : undefined,
+    updated_at: row.updated_at ? String(row.updated_at) : undefined,
+    catatan: String(row.catatan ?? ''),
+    updated_by: row.updated_by ? String(row.updated_by) : undefined,
+  };
+}
+
+function mapSupabaseScheduleRow(row: Record<string, unknown>): TrainingSchedule {
+  const rawCoaches = Array.isArray(row.coach_names)
+    ? row.coach_names.map((c) => String(c))
+    : [];
+  return {
+    id: String(row.id),
+    hari: (row.hari as TrainingSchedule['hari']) || 'Senin',
+    waktu_masuk: String(row.waktu_masuk ?? '16:00'),
+    waktu_pulang: String(row.waktu_pulang ?? '18:00'),
+    kelompok: String(row.kelompok ?? ''),
+    jumlah_coach: Number(row.jumlah_coach ?? Math.max(1, rawCoaches.length)),
+    lokasi: row.lokasi ? String(row.lokasi) : undefined,
+    coach_names: rawCoaches,
+    schedule_mode: row.schedule_mode === 'once' ? 'once' : 'weekly',
+    tanggal_khusus: row.tanggal_khusus ? String(row.tanggal_khusus) : undefined,
+    catatan_perubahan: row.catatan_perubahan
+      ? String(row.catatan_perubahan)
+      : undefined,
+  };
+}
+
+function mapSupabaseCoachProfileRow(row: Record<string, unknown>): CoachProfile {
+  return {
+    id: String(row.id),
+    nama: String(row.nama ?? ''),
+    no_telepon: String(row.no_telepon ?? ''),
+    fee_per_coming: Number(row.fee_per_coming ?? 60000),
+    barcode_code: String(row.barcode_code ?? ''),
+    photo_url: row.photo_url ? String(row.photo_url) : undefined,
+  };
+}
+
+function mapSupabaseCoachPayrollRow(
+  row: Record<string, unknown>
+): CoachPayrollRecord {
+  return {
+    id: String(row.id),
+    unique_key: String(row.unique_key ?? ''),
+    coach_id: String(row.coach_id ?? ''),
+    coach_name: String(row.coach_name ?? ''),
+    bulan: Number(row.bulan ?? 1),
+    tahun: Number(row.tahun ?? CURRENT_YEAR),
+    jumlah_hadir: Number(row.jumlah_hadir ?? 0),
+    fee_per_coming: Number(row.fee_per_coming ?? 60000),
+    total_gaji: Number(row.total_gaji ?? 0),
+    status: row.status === 'Lunas' ? 'Lunas' : 'Belum Dibayar',
+    tanggal_bayar: row.tanggal_bayar ? String(row.tanggal_bayar) : undefined,
+    referensi_transfer: row.referensi_transfer
+      ? String(row.referensi_transfer)
+      : undefined,
+    catatan: row.catatan ? String(row.catatan) : undefined,
   };
 }
 
@@ -188,7 +413,6 @@ function hydrateStudentsData(
   stored: Student[],
   evaluations: Evaluation[]
 ): Student[] {
-  // Latest evaluation per student for default tinggi_cm / berat_kg sync
   const latestEvalByStudent = new Map<string, Evaluation>();
   evaluations.forEach((ev) => {
     const prev = latestEvalByStudent.get(ev.nomor_id);
@@ -285,7 +509,6 @@ function hydratePayments(stored: TuitionPayment[]): TuitionPayment[] {
 }
 
 function hydrateEventMedia(stored: MediaItem[]): MediaItem[] {
-  // Normalize legacy 'Turnamen' / 'Event' categories into unified 'Champion'
   const normalized = stored.map((m) => ({
     ...m,
     kategori_event: normalizeEventCategory(m.kategori_event),
@@ -308,6 +531,42 @@ export const DEFAULT_WA_AUTO_CONFIG: WaAutoConfig = {
   delayDays: 5,
   lastSentMap: {},
 };
+
+export interface RemoteSyncHandlers {
+  onStudents?: (items: Student[]) => void;
+  onStudentPhotos?: (map: StudentPhotoMap) => void;
+  onEvaluations?: (items: Evaluation[]) => void;
+  onDocuments?: (items: StudentDocument[]) => void;
+  onMedia?: (items: MediaItem[]) => void;
+  onSchedules?: (items: TrainingSchedule[]) => void;
+  onPersonnel?: (items: Personnel[]) => void;
+  onPayments?: (items: TuitionPayment[]) => void;
+  onAttendanceLogs?: (items: AttendanceLog[]) => void;
+  onCoachProfiles?: (items: CoachProfile[]) => void;
+  onCoachAttendanceLogs?: (items: CoachAttendanceLog[]) => void;
+  onCoachPayroll?: (items: CoachPayrollRecord[]) => void;
+  onAppSettings?: (settings: {
+    visibleReportParams?: SkillParamKey[];
+    waAutoConfig?: WaAutoConfig;
+  }) => void;
+}
+
+export interface RemoteSnapshot {
+  students?: Student[];
+  studentPhotos?: StudentPhotoMap;
+  evaluations?: Evaluation[];
+  documents?: StudentDocument[];
+  media?: MediaItem[];
+  schedules?: TrainingSchedule[];
+  personnel?: Personnel[];
+  payments?: TuitionPayment[];
+  attendanceLogs?: AttendanceLog[];
+  coachProfiles?: CoachProfile[];
+  coachAttendanceLogs?: CoachAttendanceLog[];
+  coachPayroll?: CoachPayrollRecord[];
+  visibleReportParams?: SkillParamKey[];
+  waAutoConfig?: WaAutoConfig;
+}
 
 export const academyService = {
   loadAll() {
@@ -408,42 +667,6 @@ export const academyService = {
     writeStorage(STORAGE_KEYS.payments, payments);
   },
 
-  async upsertTuitionPayments(
-    records: TuitionPayment[]
-  ): Promise<{ syncedToSupabase: boolean }> {
-    if (!isSupabaseConfigured || records.length === 0) {
-      return { syncedToSupabase: false };
-    }
-
-    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TUITION_TABLE}?on_conflict=unique_key`;
-    const payload = records.map((r) => ({
-      unique_key: r.unique_key,
-      nomor_id: r.nomor_id,
-      bulan: r.bulan,
-      tahun: r.tahun,
-      nominal: r.nominal,
-      status: r.status,
-      metode: r.metode,
-      tanggal_bayar: r.tanggal_bayar,
-      catatan: r.catatan,
-      updated_by: r.updated_by ?? null,
-    }));
-
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: getSupabaseHeaders({
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=minimal',
-        }),
-        body: JSON.stringify(payload),
-      });
-      return { syncedToSupabase: res.ok };
-    } catch {
-      return { syncedToSupabase: false };
-    }
-  },
-
   saveAttendanceLogs(logs: AttendanceLog[]) {
     writeStorage(STORAGE_KEYS.attendanceLogs, logs);
   },
@@ -486,7 +709,6 @@ export const academyService = {
 
   getAuthSession(): AuthSession {
     try {
-      // Remove any legacy persistent login keys from localStorage so closing the tab always logs out
       LEGACY_LOCAL_AUTH_KEYS.forEach((k) => {
         try {
           window.localStorage.removeItem(k);
@@ -549,28 +771,537 @@ export const academyService = {
     }
   },
 
-  async fetchMediaGallery(): Promise<MediaItem[] | null> {
-    if (!isSupabaseConfigured) return null;
+  // =========================================================================
+  // SUPABASE FETCHERS (ALL 13 TABLES)
+  // =========================================================================
 
-    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_MEDIA_TABLE}?select=*&order=created_at.desc`;
-    const res = await fetch(endpoint, {
-      method: 'GET',
-      headers: getSupabaseHeaders({ Accept: 'application/json' }),
+  async fetchStudents(): Promise<Student[] | null> {
+    const rows = await supabaseSelect<Record<string, unknown>>(
+      SUPABASE_TABLES.students,
+      'select=*&order=nomor_id.asc'
+    );
+    if (!rows) return null;
+    const mapped = rows.map(mapSupabaseStudentRow);
+    if (mapped.length > 0) writeStorage(STORAGE_KEYS.students, mapped);
+    return mapped;
+  },
+
+  async fetchStudentPhotos(): Promise<StudentPhotoMap | null> {
+    const rows = await supabaseSelect<{ nomor_id: string; photo_url: string }>(
+      SUPABASE_TABLES.studentPhotos,
+      'select=nomor_id,photo_url'
+    );
+    if (!rows) return null;
+    const map: StudentPhotoMap = {};
+    rows.forEach((r) => {
+      if (r.nomor_id && r.photo_url) {
+        map[String(r.nomor_id)] = String(r.photo_url);
+      }
     });
+    writeStorage(STORAGE_KEYS.studentPhotos, map);
+    return map;
+  },
 
-    if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      throw new Error(
-        `Gagal memuat tabel ${SUPABASE_MEDIA_TABLE}: ${res.status}${
-          detail ? ` — ${detail}` : ''
-        }`
-      );
-    }
+  async fetchEvaluations(): Promise<Evaluation[] | null> {
+    const rows = await supabaseSelect<Record<string, unknown>>(
+      SUPABASE_TABLES.evaluations,
+      'select=*&order=updated_at.desc'
+    );
+    if (!rows) return null;
+    const mapped = rows.map(mapSupabaseEvaluationRow);
+    if (mapped.length > 0) writeStorage(STORAGE_KEYS.evaluations, mapped);
+    return mapped;
+  },
 
-    const rows = (await res.json()) as SupabaseMediaRow[];
-    const mapped = Array.isArray(rows) ? rows.map(mapSupabaseMediaRow) : [];
+  async fetchDocuments(): Promise<StudentDocument[] | null> {
+    const rows = await supabaseSelect<StudentDocument>(
+      SUPABASE_TABLES.documents,
+      'select=*&order=created_at.desc'
+    );
+    if (!rows) return null;
+    writeStorage(STORAGE_KEYS.documents, rows);
+    return rows;
+  },
+
+  async fetchMediaGallery(): Promise<MediaItem[] | null> {
+    const rows = await supabaseSelect<SupabaseMediaRow>(
+      SUPABASE_MEDIA_TABLE,
+      'select=*&order=created_at.desc'
+    );
+    if (!rows) return null;
+    const mapped = rows.map(mapSupabaseMediaRow);
     writeStorage(STORAGE_KEYS.media, mapped);
     return mapped;
+  },
+
+  async fetchSchedules(): Promise<TrainingSchedule[] | null> {
+    const rows = await supabaseSelect<Record<string, unknown>>(
+      SUPABASE_TABLES.schedules,
+      'select=*&order=created_at.asc'
+    );
+    if (!rows) return null;
+    const mapped = rows.map(mapSupabaseScheduleRow);
+    if (mapped.length > 0) writeStorage(STORAGE_KEYS.schedules, mapped);
+    return mapped;
+  },
+
+  async fetchPersonnel(): Promise<Personnel[] | null> {
+    const rows = await supabaseSelect<Personnel>(
+      SUPABASE_TABLES.personnel,
+      'select=*&order=created_at.desc'
+    );
+    if (!rows) return null;
+    if (rows.length > 0) writeStorage(STORAGE_KEYS.personnel, rows);
+    return rows;
+  },
+
+  async fetchTuitionPayments(): Promise<TuitionPayment[] | null> {
+    const rows = await supabaseSelect<Record<string, unknown>>(
+      SUPABASE_TUITION_TABLE,
+      'select=*&order=updated_at.desc'
+    );
+    if (!rows) return null;
+    const mapped = rows.map(mapSupabaseTuitionRow);
+    if (mapped.length > 0) writeStorage(STORAGE_KEYS.payments, mapped);
+    return mapped;
+  },
+
+  async fetchAttendanceLogs(): Promise<AttendanceLog[] | null> {
+    const rows = await supabaseSelect<AttendanceLog>(
+      SUPABASE_TABLES.attendanceLogs,
+      'select=*&order=created_at.desc'
+    );
+    if (!rows) return null;
+    writeStorage(STORAGE_KEYS.attendanceLogs, rows);
+    return rows;
+  },
+
+  async fetchCoachProfiles(): Promise<CoachProfile[] | null> {
+    const rows = await supabaseSelect<Record<string, unknown>>(
+      SUPABASE_TABLES.coachProfiles,
+      'select=*&order=nama.asc'
+    );
+    if (!rows) return null;
+    const mapped = rows.map(mapSupabaseCoachProfileRow);
+    if (mapped.length > 0) writeStorage(STORAGE_KEYS.coachProfiles, mapped);
+    return mapped;
+  },
+
+  async fetchCoachAttendanceLogs(): Promise<CoachAttendanceLog[] | null> {
+    const rows = await supabaseSelect<CoachAttendanceLog>(
+      SUPABASE_TABLES.coachAttendanceLogs,
+      'select=*&order=created_at.desc'
+    );
+    if (!rows) return null;
+    writeStorage(STORAGE_KEYS.coachAttendanceLogs, rows);
+    return rows;
+  },
+
+  async fetchCoachPayroll(): Promise<CoachPayrollRecord[] | null> {
+    const rows = await supabaseSelect<Record<string, unknown>>(
+      SUPABASE_TABLES.coachPayroll,
+      'select=*&order=updated_at.desc'
+    );
+    if (!rows) return null;
+    const mapped = rows.map(mapSupabaseCoachPayrollRow);
+    writeStorage(STORAGE_KEYS.coachPayroll, mapped);
+    return mapped;
+  },
+
+  async fetchAppSettings(): Promise<{
+    visibleReportParams?: SkillParamKey[];
+    waAutoConfig?: WaAutoConfig;
+  } | null> {
+    const rows = await supabaseSelect<{ key: string; value: unknown }>(
+      SUPABASE_TABLES.appSettings,
+      'select=key,value'
+    );
+    if (!rows) return null;
+    const result: {
+      visibleReportParams?: SkillParamKey[];
+      waAutoConfig?: WaAutoConfig;
+    } = {};
+    rows.forEach((row) => {
+      if (row.key === 'visible_report_params' && Array.isArray(row.value)) {
+        result.visibleReportParams = row.value as SkillParamKey[];
+        writeStorage(STORAGE_KEYS.visibleReportParams, result.visibleReportParams);
+      } else if (
+        row.key === 'wa_auto_config' &&
+        row.value &&
+        typeof row.value === 'object'
+      ) {
+        result.waAutoConfig = {
+          ...DEFAULT_WA_AUTO_CONFIG,
+          ...(row.value as Partial<WaAutoConfig>),
+        };
+        writeStorage(STORAGE_KEYS.waAutoConfig, result.waAutoConfig);
+      }
+    });
+    return result;
+  },
+
+  async fetchAllRemote(): Promise<RemoteSnapshot | null> {
+    if (!isSupabaseConfigured) return null;
+
+    const [
+      studentsRes,
+      photosRes,
+      evalsRes,
+      docsRes,
+      mediaRes,
+      schedulesRes,
+      personnelRes,
+      paymentsRes,
+      attendanceRes,
+      coachesRes,
+      coachAttendanceRes,
+      coachPayrollRes,
+      settingsRes,
+    ] = await Promise.allSettled([
+      this.fetchStudents(),
+      this.fetchStudentPhotos(),
+      this.fetchEvaluations(),
+      this.fetchDocuments(),
+      this.fetchMediaGallery(),
+      this.fetchSchedules(),
+      this.fetchPersonnel(),
+      this.fetchTuitionPayments(),
+      this.fetchAttendanceLogs(),
+      this.fetchCoachProfiles(),
+      this.fetchCoachAttendanceLogs(),
+      this.fetchCoachPayroll(),
+      this.fetchAppSettings(),
+    ]);
+
+    const snapshot: RemoteSnapshot = {};
+    if (studentsRes.status === 'fulfilled' && studentsRes.value) {
+      snapshot.students = studentsRes.value;
+    }
+    if (photosRes.status === 'fulfilled' && photosRes.value) {
+      snapshot.studentPhotos = photosRes.value;
+    }
+    if (evalsRes.status === 'fulfilled' && evalsRes.value) {
+      snapshot.evaluations = evalsRes.value;
+    }
+    if (docsRes.status === 'fulfilled' && docsRes.value) {
+      snapshot.documents = docsRes.value;
+    }
+    if (mediaRes.status === 'fulfilled' && mediaRes.value) {
+      snapshot.media = mediaRes.value;
+    }
+    if (schedulesRes.status === 'fulfilled' && schedulesRes.value) {
+      snapshot.schedules = schedulesRes.value;
+    }
+    if (personnelRes.status === 'fulfilled' && personnelRes.value) {
+      snapshot.personnel = personnelRes.value;
+    }
+    if (paymentsRes.status === 'fulfilled' && paymentsRes.value) {
+      snapshot.payments = paymentsRes.value;
+    }
+    if (attendanceRes.status === 'fulfilled' && attendanceRes.value) {
+      snapshot.attendanceLogs = attendanceRes.value;
+    }
+    if (coachesRes.status === 'fulfilled' && coachesRes.value) {
+      snapshot.coachProfiles = coachesRes.value;
+    }
+    if (coachAttendanceRes.status === 'fulfilled' && coachAttendanceRes.value) {
+      snapshot.coachAttendanceLogs = coachAttendanceRes.value;
+    }
+    if (coachPayrollRes.status === 'fulfilled' && coachPayrollRes.value) {
+      snapshot.coachPayroll = coachPayrollRes.value;
+    }
+    if (settingsRes.status === 'fulfilled' && settingsRes.value) {
+      if (settingsRes.value.visibleReportParams) {
+        snapshot.visibleReportParams = settingsRes.value.visibleReportParams;
+      }
+      if (settingsRes.value.waAutoConfig) {
+        snapshot.waAutoConfig = settingsRes.value.waAutoConfig;
+      }
+    }
+
+    return snapshot;
+  },
+
+  // =========================================================================
+  // SUPABASE MUTATIONS (UPSERT / DELETE FOR ALL 13 TABLES)
+  // =========================================================================
+
+  async upsertStudents(students: Student[]): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.students,
+      students.map((s) => ({
+        id: s.id,
+        nomor_id: s.nomor_id,
+        nomor_punggung: s.nomor_punggung,
+        nama: s.nama,
+        tahun_kelahiran: s.tahun_kelahiran,
+        umur: s.umur,
+        gender: s.gender,
+        kelompok: s.kelompok,
+        kelompok_awal: s.kelompok_awal,
+        status_aktif: s.status_aktif,
+        posisi: s.posisi ?? null,
+        tinggi_cm: s.tinggi_cm ?? null,
+        berat_kg: s.berat_kg ?? null,
+        no_whatsapp: s.no_whatsapp ?? null,
+        catatan_data: s.catatan_data ?? null,
+      })),
+      'nomor_id'
+    );
+  },
+
+  async deleteStudentRecord(id: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TABLES.students, 'id', id);
+  },
+
+  async upsertStudentPhoto(nomorId: string, photoUrl: string): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.studentPhotos,
+      [{ nomor_id: nomorId, photo_url: photoUrl }],
+      'nomor_id'
+    );
+  },
+
+  async deleteStudentPhoto(nomorId: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TABLES.studentPhotos, 'nomor_id', nomorId);
+  },
+
+  async upsertEvaluations(evaluations: Evaluation[]): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.evaluations,
+      evaluations.map((e) => ({
+        id: e.id,
+        unique_key: e.unique_key,
+        nomor_id: e.nomor_id,
+        tahun_ajaran: e.tahun_ajaran,
+        quarter: e.quarter,
+        semester: e.semester,
+        pass_technik: e.pass_technik,
+        pass_power: e.pass_power,
+        pass_accuracy: e.pass_accuracy,
+        dribble_speed: e.dribble_speed,
+        dribble_skills: e.dribble_skills,
+        shoot_basic: e.shoot_basic,
+        shoot_layup: e.shoot_layup,
+        shoot_under_basket: e.shoot_under_basket,
+        ability_agility: e.ability_agility,
+        ability_speed: e.ability_speed,
+        ability_jump: e.ability_jump,
+        ability_acceleration: e.ability_acceleration,
+        ability_power: e.ability_power,
+        mentality_attitude: e.mentality_attitude,
+        mentality_discipline: e.mentality_discipline,
+        jumlah_hadir: e.jumlah_hadir,
+        jumlah_jadwal: e.jumlah_jadwal,
+        keterlambatan: e.keterlambatan,
+        coach_name: e.coach_name,
+        catatan_coach: e.catatan_coach,
+        tinggi_cm: e.tinggi_cm,
+        berat_kg: e.berat_kg,
+        updated_at: e.updated_at || new Date().toISOString(),
+      })),
+      'unique_key'
+    );
+  },
+
+  async upsertDocument(doc: StudentDocument): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.documents,
+      [
+        {
+          id: doc.id,
+          nomor_id: doc.nomor_id,
+          jenis_dokumen: doc.jenis_dokumen,
+          judul_dokumen: doc.judul_dokumen,
+          tahun_ajaran: doc.tahun_ajaran,
+          tanggal_upload: doc.tanggal_upload,
+          file_url: doc.file_url,
+          keterangan: doc.keterangan,
+        },
+      ],
+      'id'
+    );
+  },
+
+  async deleteDocumentRecord(id: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TABLES.documents, 'id', id);
+  },
+
+  async upsertSchedule(schedule: TrainingSchedule): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.schedules,
+      [
+        {
+          id: schedule.id,
+          hari: schedule.hari,
+          waktu_masuk: schedule.waktu_masuk,
+          waktu_pulang: schedule.waktu_pulang,
+          kelompok: schedule.kelompok,
+          jumlah_coach: schedule.jumlah_coach,
+          lokasi: schedule.lokasi ?? null,
+          coach_names: schedule.coach_names ?? [],
+          schedule_mode: schedule.schedule_mode ?? 'weekly',
+          tanggal_khusus: schedule.tanggal_khusus ?? null,
+          catatan_perubahan: schedule.catatan_perubahan ?? null,
+        },
+      ],
+      'id'
+    );
+  },
+
+  async deleteScheduleRecord(id: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TABLES.schedules, 'id', id);
+  },
+
+  async upsertPersonnel(person: Personnel): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.personnel,
+      [
+        {
+          id: person.id,
+          nama: person.nama,
+          role: person.role,
+          barcode_code: person.barcode_code,
+          created_at: person.created_at || new Date().toISOString(),
+        },
+      ],
+      'id'
+    );
+  },
+
+  async deletePersonnelRecord(id: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TABLES.personnel, 'id', id);
+  },
+
+  async upsertTuitionPayments(
+    records: TuitionPayment[]
+  ): Promise<{ syncedToSupabase: boolean }> {
+    if (!isSupabaseConfigured || records.length === 0) {
+      return { syncedToSupabase: false };
+    }
+
+    const syncedToSupabase = await supabaseUpsert(
+      SUPABASE_TUITION_TABLE,
+      records.map((r) => ({
+        id: r.id,
+        unique_key: r.unique_key,
+        nomor_id: r.nomor_id,
+        bulan: r.bulan,
+        tahun: r.tahun,
+        nominal: r.nominal,
+        status: r.status,
+        metode: r.metode,
+        tanggal_bayar: r.tanggal_bayar,
+        waktu_bayar_wib: r.waktu_bayar_wib ?? null,
+        catatan: r.catatan,
+        updated_by: r.updated_by ?? null,
+      })),
+      'unique_key'
+    );
+
+    return { syncedToSupabase };
+  },
+
+  async deleteTuitionPayment(uniqueKey: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TUITION_TABLE, 'unique_key', uniqueKey);
+  },
+
+  async upsertAttendanceLog(log: AttendanceLog): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.attendanceLogs,
+      [
+        {
+          id: log.id,
+          tanggal: log.tanggal,
+          waktu_wib: log.waktu_wib,
+          nomor_id: log.nomor_id,
+          nama_siswa: log.nama_siswa,
+          kelompok: log.kelompok,
+          status: log.status,
+          pencatat: log.pencatat,
+          alasan_izin: log.alasan_izin ?? null,
+          catatan_izin: log.catatan_izin ?? null,
+          created_at: log.created_at || new Date().toISOString(),
+        },
+      ],
+      'id'
+    );
+  },
+
+  async deleteAttendanceLogRecord(id: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TABLES.attendanceLogs, 'id', id);
+  },
+
+  async upsertCoachProfiles(coaches: CoachProfile[]): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.coachProfiles,
+      coaches.map((c) => ({
+        id: c.id,
+        nama: c.nama,
+        no_telepon: c.no_telepon,
+        fee_per_coming: c.fee_per_coming,
+        barcode_code: c.barcode_code,
+        photo_url: c.photo_url ?? null,
+      })),
+      'id'
+    );
+  },
+
+  async upsertCoachAttendanceLog(log: CoachAttendanceLog): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.coachAttendanceLogs,
+      [
+        {
+          id: log.id,
+          coach_id: log.coach_id,
+          coach_name: log.coach_name,
+          tanggal: log.tanggal,
+          waktu_wib: log.waktu_wib,
+          kelompok: log.kelompok,
+          status: log.status,
+          catatan: log.catatan ?? null,
+          pencatat: log.pencatat,
+          created_at: log.created_at || new Date().toISOString(),
+        },
+      ],
+      'id'
+    );
+  },
+
+  async deleteCoachAttendanceLogRecord(id: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TABLES.coachAttendanceLogs, 'id', id);
+  },
+
+  async upsertCoachPayrollRecords(
+    records: CoachPayrollRecord[]
+  ): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.coachPayroll,
+      records.map((r) => ({
+        id: r.id,
+        unique_key: r.unique_key,
+        coach_id: r.coach_id,
+        coach_name: r.coach_name,
+        bulan: r.bulan,
+        tahun: r.tahun,
+        jumlah_hadir: r.jumlah_hadir,
+        fee_per_coming: r.fee_per_coming,
+        total_gaji: r.total_gaji,
+        status: r.status,
+        tanggal_bayar: r.tanggal_bayar ?? null,
+        referensi_transfer: r.referensi_transfer ?? null,
+        catatan: r.catatan ?? null,
+      })),
+      'unique_key'
+    );
+  },
+
+  async upsertAppSetting(key: string, value: unknown): Promise<boolean> {
+    return supabaseUpsert(
+      SUPABASE_TABLES.appSettings,
+      [{ key, value }],
+      'key'
+    );
   },
 
   async createMediaRecord(item: MediaItem): Promise<MediaItem> {
@@ -583,6 +1314,7 @@ export const academyService = {
       kelompok: item.kelompok,
       kategori_event: item.kategori_event,
       url: item.url,
+      thumbnail_url: item.thumbnail_url ?? null,
       uploader: item.uploader,
       durasi: item.durasi ?? null,
       tanggal_upload: item.tanggal_upload,
@@ -681,11 +1413,11 @@ export const academyService = {
     return { url: dataUrl, storage: 'local' };
   },
 
-  /**
-   * Subscribes to Supabase Realtime postgres_changes on `media_gallery` via WebSocket,
-   * paired with a resilient 15-second visible-tab periodic sync & visibilitychange refresh.
-   */
-  subscribeMediaGalleryRealtime(onSync: (items: MediaItem[]) => void): () => void {
+  // =========================================================================
+  // UNIFIED SUPABASE REALTIME SUBSCRIPTION (ALL 13 TABLES ON 1 WEBSOCKET)
+  // =========================================================================
+
+  subscribeAllRealtime(handlers: RemoteSyncHandlers): () => void {
     if (!isSupabaseConfigured || typeof window === 'undefined') {
       return () => undefined;
     }
@@ -694,26 +1426,161 @@ export const academyService = {
     let ws: WebSocket | null = null;
     let heartbeatTimer: number | null = null;
     let reconnectTimer: number | null = null;
-    let debounceTimer: number | null = null;
+    const tableTimers = new Map<string, number>();
     let refCounter = 1;
 
-    const triggerSync = () => {
+    const syncTable = (table: SupabaseTableName) => {
       if (disposed) return;
-      if (debounceTimer !== null) {
-        window.clearTimeout(debounceTimer);
+      const existing = tableTimers.get(table);
+      if (existing !== undefined) {
+        window.clearTimeout(existing);
       }
-      debounceTimer = window.setTimeout(() => {
-        debounceTimer = null;
-        this.fetchMediaGallery()
-          .then((items) => {
-            if (!disposed && items) {
-              onSync(items);
-            }
-          })
-          .catch(() => {
-            // Silently ignore transient background sync errors
-          });
+      const timerId = window.setTimeout(() => {
+        tableTimers.delete(table);
+        if (disposed) return;
+
+        switch (table) {
+          case SUPABASE_TABLES.students:
+            this.fetchStudents()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onStudents?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.studentPhotos:
+            this.fetchStudentPhotos()
+              .then((map) => {
+                if (!disposed && map) handlers.onStudentPhotos?.(map);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.evaluations:
+            this.fetchEvaluations()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onEvaluations?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.documents:
+            this.fetchDocuments()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onDocuments?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.media:
+            this.fetchMediaGallery()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onMedia?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.schedules:
+            this.fetchSchedules()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onSchedules?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.personnel:
+            this.fetchPersonnel()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onPersonnel?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.payments:
+            this.fetchTuitionPayments()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onPayments?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.attendanceLogs:
+            this.fetchAttendanceLogs()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onAttendanceLogs?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.coachProfiles:
+            this.fetchCoachProfiles()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onCoachProfiles?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.coachAttendanceLogs:
+            this.fetchCoachAttendanceLogs()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onCoachAttendanceLogs?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.coachPayroll:
+            this.fetchCoachPayroll()
+              .then((rows) => {
+                if (!disposed && rows) handlers.onCoachPayroll?.(rows);
+              })
+              .catch(() => {});
+            break;
+          case SUPABASE_TABLES.appSettings:
+            this.fetchAppSettings()
+              .then((settings) => {
+                if (!disposed && settings) handlers.onAppSettings?.(settings);
+              })
+              .catch(() => {});
+            break;
+        }
       }, 250);
+      tableTimers.set(table, timerId);
+    };
+
+    const syncAll = () => {
+      if (disposed) return;
+      this.fetchAllRemote()
+        .then((snap) => {
+          if (disposed || !snap) return;
+          if (snap.students && snap.students.length > 0) {
+            handlers.onStudents?.(snap.students);
+          }
+          if (snap.studentPhotos) handlers.onStudentPhotos?.(snap.studentPhotos);
+          if (snap.evaluations && snap.evaluations.length > 0) {
+            handlers.onEvaluations?.(snap.evaluations);
+          }
+          if (snap.documents && snap.documents.length > 0) {
+            handlers.onDocuments?.(snap.documents);
+          }
+          if (snap.media) handlers.onMedia?.(snap.media);
+          if (snap.schedules && snap.schedules.length > 0) {
+            handlers.onSchedules?.(snap.schedules);
+          }
+          if (snap.personnel && snap.personnel.length > 0) {
+            handlers.onPersonnel?.(snap.personnel);
+          }
+          if (snap.payments && snap.payments.length > 0) {
+            handlers.onPayments?.(snap.payments);
+          }
+          if (snap.attendanceLogs && snap.attendanceLogs.length > 0) {
+            handlers.onAttendanceLogs?.(snap.attendanceLogs);
+          }
+          if (snap.coachProfiles && snap.coachProfiles.length > 0) {
+            handlers.onCoachProfiles?.(snap.coachProfiles);
+          }
+          if (snap.coachAttendanceLogs && snap.coachAttendanceLogs.length > 0) {
+            handlers.onCoachAttendanceLogs?.(snap.coachAttendanceLogs);
+          }
+          if (snap.coachPayroll && snap.coachPayroll.length > 0) {
+            handlers.onCoachPayroll?.(snap.coachPayroll);
+          }
+          if (snap.visibleReportParams || snap.waAutoConfig) {
+            handlers.onAppSettings?.({
+              visibleReportParams: snap.visibleReportParams,
+              waAutoConfig: snap.waAutoConfig,
+            });
+          }
+        })
+        .catch(() => {});
     };
 
     const connectRealtime = () => {
@@ -728,25 +1595,22 @@ export const academyService = {
 
         ws.onopen = () => {
           if (disposed || !ws || ws.readyState !== WebSocket.OPEN) return;
-          const joinRef = String(refCounter++);
           ws.send(
             JSON.stringify({
-              topic: `realtime:public:${SUPABASE_MEDIA_TABLE}`,
+              topic: 'realtime:sgba-all-tables',
               event: 'phx_join',
               payload: {
                 config: {
                   broadcast: { self: false },
                   presence: { key: '' },
-                  postgres_changes: [
-                    {
-                      event: '*',
-                      schema: 'public',
-                      table: SUPABASE_MEDIA_TABLE,
-                    },
-                  ],
+                  postgres_changes: ALL_SUPABASE_TABLES.map((table) => ({
+                    event: '*',
+                    schema: 'public',
+                    table,
+                  })),
                 },
               },
-              ref: joinRef,
+              ref: String(refCounter++),
             })
           );
 
@@ -768,9 +1632,24 @@ export const academyService = {
         ws.onmessage = (event) => {
           if (disposed) return;
           try {
-            const msg = JSON.parse(String(event.data)) as { event?: string };
+            const msg = JSON.parse(String(event.data)) as {
+              event?: string;
+              payload?: {
+                table?: string;
+                data?: { table?: string };
+              };
+            };
             if (msg.event === 'postgres_changes') {
-              triggerSync();
+              const changedTable =
+                msg.payload?.data?.table || msg.payload?.table;
+              if (
+                changedTable &&
+                ALL_SUPABASE_TABLES.includes(changedTable as SupabaseTableName)
+              ) {
+                syncTable(changedTable as SupabaseTableName);
+              } else {
+                syncAll();
+              }
             }
           } catch {
             // Ignore non-JSON frames
@@ -791,7 +1670,7 @@ export const academyService = {
           ws?.close();
         };
       } catch {
-        // Fallback polling remains active if WebSocket fails to initialize
+        // Periodic polling fallback remains active
       }
     };
 
@@ -799,13 +1678,13 @@ export const academyService = {
 
     const pollInterval = window.setInterval(() => {
       if (!disposed && document.visibilityState === 'visible') {
-        triggerSync();
+        syncAll();
       }
-    }, 15000);
+    }, 30000);
 
     const handleVisibility = () => {
       if (!disposed && document.visibilityState === 'visible') {
-        triggerSync();
+        syncAll();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -816,7 +1695,8 @@ export const academyService = {
       document.removeEventListener('visibilitychange', handleVisibility);
       if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      tableTimers.forEach((id) => window.clearTimeout(id));
+      tableTimers.clear();
       if (ws) {
         try {
           ws.close();
@@ -826,6 +1706,13 @@ export const academyService = {
         ws = null;
       }
     };
+  },
+
+  /**
+   * Backward-compatible media-only realtime helper.
+   */
+  subscribeMediaGalleryRealtime(onSync: (items: MediaItem[]) => void): () => void {
+    return this.subscribeAllRealtime({ onMedia: onSync });
   },
 
   resetToSeed() {
