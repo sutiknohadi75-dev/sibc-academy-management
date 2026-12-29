@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Banknote,
   BarChart3,
   CalendarClock,
+  ClipboardCheck,
   ClipboardList,
   FileArchive,
   FileSpreadsheet,
   FileText,
   Images,
+  Landmark,
   LayoutGrid,
   Lock,
   LogOut,
@@ -14,6 +17,7 @@ import {
   ScanLine,
   Search,
   ShieldCheck,
+  Trophy,
   User,
   UserCheck,
   UserCog,
@@ -46,13 +50,22 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
-export const PUBLIC_PAGES: NavPage[] = ['overview', 'gallery'];
+export const PUBLIC_PAGES: NavPage[] = [
+  'overview',
+  'absensi-izin',
+  'report-card',
+  'tuition',
+  'gallery',
+];
 
 export const COACH_PAGES: NavPage[] = [
   'overview',
   'coach-input',
   'ku-evaluation',
+  'roster',
   'barcode-attendance',
+  'absensi-izin',
+  'coach-attendance',
   'database',
   'report-card',
   'gallery',
@@ -70,11 +83,29 @@ export const NAV_ITEMS: {
   label: string;
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
+  adminOnly?: boolean;
 }[] = [
   { id: 'overview', label: 'Overview & Dashboard', shortLabel: 'Home', icon: LayoutGrid },
-  { id: 'coach-input', label: 'Input Coach', shortLabel: 'Input', icon: ClipboardList },
+  { id: 'coach-input', label: 'Input Raport', shortLabel: 'Raport+', icon: ClipboardList },
   { id: 'ku-evaluation', label: 'Evaluasi Siswa', shortLabel: 'Evaluasi', icon: BarChart3 },
-  { id: 'barcode-attendance', label: 'Absensi Barcode', shortLabel: 'Absen', icon: ScanLine },
+  { id: 'roster', label: 'Roaster Siswa', shortLabel: 'Roaster', icon: Trophy },
+  { id: 'barcode-attendance', label: 'Absensi Siswa', shortLabel: 'Absen', icon: ScanLine },
+  { id: 'absensi-izin', label: 'Absensi Izin', shortLabel: 'Izin', icon: ClipboardCheck },
+  { id: 'coach-attendance', label: 'Absensi Pelatih', shortLabel: 'Abs. Coach', icon: UserCheck },
+  {
+    id: 'coach-payroll',
+    label: 'Pembayaran Pelatih',
+    shortLabel: 'Gaji Coach',
+    icon: Banknote,
+    adminOnly: true,
+  },
+  {
+    id: 'financial-report',
+    label: 'Laporan Keuangan',
+    shortLabel: 'Keuangan',
+    icon: Landmark,
+    adminOnly: true,
+  },
   { id: 'database', label: 'Database Siswa', shortLabel: 'Siswa', icon: Users },
   { id: 'tuition', label: 'Iuran Siswa', shortLabel: 'Iuran', icon: Wallet },
   { id: 'archive', label: 'Arsip Dokumen', shortLabel: 'Arsip', icon: FileArchive },
@@ -378,7 +409,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <p className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-blue-300/70">
           MENU UTAMA
         </p>
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) => !item.adminOnly || role === 'Admin').map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;
           const locked = !canRoleAccessPage(role, item.id);

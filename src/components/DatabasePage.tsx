@@ -8,9 +8,9 @@ import {
   FileSpreadsheet,
   LayoutGrid,
   List,
+  Loader2,
   Pencil,
   Plus,
-  Printer,
   RefreshCw,
   ScanBarcode,
   Search,
@@ -21,13 +21,14 @@ import {
 import type {
   Gender,
   NavigationIntent,
+  PlayerPosition,
   Student,
   StudentDocument,
   StudentPhotoMap,
   StudentStatus,
   UserRole,
 } from '../types';
-import { AGE_GROUPS } from '../types';
+import { AGE_GROUPS, PLAYER_POSITIONS } from '../types';
 import {
   computeAge,
   getAutoKU,
@@ -36,6 +37,7 @@ import {
   isReadyForPromotion,
   NEXT_YEAR,
 } from '../utils/calculations';
+import { downloadStudentBarcodesPdf } from '../utils/pdfExport';
 import { getCurrentYearWib } from '../utils/wibTime';
 import { StudentBarcode } from './StudentBarcode';
 import { StudentIdCardModal } from './StudentIdCardModal';
@@ -66,6 +68,10 @@ function createEmptyForm() {
     gender: 'Putra' as Gender,
     kelompok: autoKu as string,
     kelompok_awal: autoKu as string,
+    posisi: '' as PlayerPosition | '',
+    tinggi_cm: '' as string,
+    berat_kg: '' as string,
+    no_whatsapp: '',
     status_aktif: 'Aktif' as StudentStatus,
     catatan_data: '',
   };
@@ -91,6 +97,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [onlyPromotion, setOnlyPromotion] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'barcode'>('table');
+  const [exportingBarcodePdf, setExportingBarcodePdf] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
@@ -191,6 +198,10 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
       gender: stu.gender,
       kelompok: stu.kelompok,
       kelompok_awal: stu.kelompok_awal,
+      posisi: stu.posisi || '',
+      tinggi_cm: stu.tinggi_cm ? String(stu.tinggi_cm) : '',
+      berat_kg: stu.berat_kg ? String(stu.berat_kg) : '',
+      no_whatsapp: stu.no_whatsapp || '',
       status_aktif: stu.status_aktif,
       catatan_data: stu.catatan_data || '',
     });
@@ -243,6 +254,15 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
       return;
     }
 
+    const parsedHeight =
+      form.tinggi_cm.trim() !== '' && Number(form.tinggi_cm) > 0
+        ? Number(form.tinggi_cm)
+        : undefined;
+    const parsedWeight =
+      form.berat_kg.trim() !== '' && Number(form.berat_kg) > 0
+        ? Number(form.berat_kg)
+        : undefined;
+
     const record: Student = {
       id: editingStudent?.id || `stu-${idClean}`,
       nomor_id: idClean,
@@ -253,6 +273,10 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
       gender: form.gender,
       kelompok: form.kelompok,
       kelompok_awal: form.kelompok_awal.trim() || form.kelompok,
+      posisi: form.posisi ? (form.posisi as PlayerPosition) : undefined,
+      tinggi_cm: parsedHeight,
+      berat_kg: parsedWeight,
+      no_whatsapp: form.no_whatsapp.trim() || undefined,
       status_aktif: form.status_aktif,
       catatan_data: form.catatan_data.trim(),
     };
@@ -282,6 +306,10 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
       gender: s.gender,
       kelompok: s.kelompok,
       kelompok_awal: s.kelompok_awal,
+      posisi: s.posisi || '',
+      tinggi_cm: s.tinggi_cm ?? '',
+      berat_kg: s.berat_kg ?? '',
+      no_whatsapp: s.no_whatsapp || '',
       status_aktif: s.status_aktif,
       catatan_data: s.catatan_data || '',
     }));
@@ -332,6 +360,15 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
           : 'Aktif';
         const rawKelompok = String(row.kelompok ?? row.KELOMPOK ?? '').trim();
         const kelompok = rawKelompok || getAutoKU(tahun, gender, currentYear);
+        const rawPos = String(row.posisi ?? row.POSISI ?? '').trim();
+        const matchedPos = PLAYER_POSITIONS.find(
+          (p) => p.toLowerCase() === rawPos.toLowerCase()
+        );
+        const hVal = Number(row.tinggi_cm ?? row.TINGGI_CM ?? 0);
+        const wVal = Number(row.berat_kg ?? row.BERAT_KG ?? 0);
+        const waVal = String(
+          row.no_whatsapp ?? row.NO_WHATSAPP ?? row.no_wa ?? row.telepon ?? ''
+        ).trim();
         parsed.push({
           id: `stu-${nomorId}`,
           nomor_id: nomorId,
@@ -342,6 +379,10 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
           gender,
           kelompok,
           kelompok_awal: String(row.kelompok_awal ?? kelompok).trim() || kelompok,
+          posisi: matchedPos,
+          tinggi_cm: hVal > 0 ? hVal : undefined,
+          berat_kg: wVal > 0 ? wVal : undefined,
+          no_whatsapp: waVal || undefined,
           status_aktif: status,
           catatan_data: String(row.catatan_data ?? '').trim(),
         });
@@ -395,11 +436,32 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
             {viewMode === 'barcode' && (
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap"
+                disabled={filtered.length === 0 || exportingBarcodePdf}
+                onClick={async () => {
+                  if (filtered.length === 0 || exportingBarcodePdf) return;
+                  setExportingBarcodePdf(true);
+                  try {
+                    const filename = await downloadStudentBarcodesPdf(filtered, studentPhotos);
+                    onNotify(
+                      `Berhasil mengunduh PDF ${filtered.length} Kartu Barcode Siswa: ${filename}`,
+                      'success'
+                    );
+                  } catch {
+                    onNotify('Gagal membuat file PDF Kartu Barcode Siswa.', 'error');
+                  } finally {
+                    setExportingBarcodePdf(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] disabled:opacity-60 text-xs font-semibold text-white shadow-sm whitespace-nowrap"
               >
-                <Printer className="w-3.5 h-3.5" />
-                Cetak Barcode ({filtered.length})
+                {exportingBarcodePdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {exportingBarcodePdf
+                  ? 'Menyiapkan PDF...'
+                  : `Unduh PDF Barcode (${filtered.length})`}
               </button>
             )}
             <button
@@ -559,8 +621,9 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold tracking-wider text-slate-500">
                   <th className="py-3 px-4">ID / PUNGGUNG</th>
                   <th className="py-3 px-4">NAMA SISWA</th>
-                  <th className="py-3 px-4">KU / GENDER</th>
-                  <th className="py-3 px-4">LAHIR / UMUR</th>
+                  <th className="py-3 px-4">KU / POSISI</th>
+                  <th className="py-3 px-4">LAHIR / FISIK</th>
+                  <th className="py-3 px-4">WHATSAPP</th>
                   <th className="py-3 px-4">STATUS</th>
                   <th className="py-3 px-4 text-center">DOK (A/K/S)</th>
                   <th className="py-3 px-4 text-right">AKSI</th>
@@ -569,7 +632,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-slate-500">
+                    <td colSpan={8} className="py-12 text-center text-slate-500">
                       Tidak ada data siswa yang cocok dengan filter pencarian.
                     </td>
                   </tr>
@@ -635,10 +698,27 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                           <span className="font-semibold text-slate-800 block">
                             {stu.kelompok}
                           </span>
-                          <span className="text-slate-500">{stu.gender}</span>
+                          <span className="text-slate-500">
+                            {stu.posisi ? stu.posisi : stu.gender}
+                          </span>
                         </td>
                         <td className="py-3 px-4 text-xs tabular-nums whitespace-nowrap text-slate-700">
-                          {stu.tahun_kelahiran} · {stu.umur} th
+                          <span className="block font-medium">
+                            {stu.tahun_kelahiran} · {stu.umur} th
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            TB: {stu.tinggi_cm ? `${stu.tinggi_cm} cm` : '-'} · BB:{' '}
+                            {stu.berat_kg ? `${stu.berat_kg} kg` : '-'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-xs font-mono tabular-nums whitespace-nowrap text-slate-600">
+                          {stu.no_whatsapp ? (
+                            <span className="text-emerald-700 font-semibold">
+                              {stu.no_whatsapp}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 font-sans">Belum diisi</span>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-xs whitespace-nowrap">
                           {stu.status_aktif === 'Aktif' ? (
@@ -785,6 +865,7 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
       {/* Barcode / ID Card Modal */}
       <StudentIdCardModal
         student={barcodeStudent}
+        photoUrl={barcodeStudent ? studentPhotos[barcodeStudent.nomor_id] : undefined}
         onClose={() => setBarcodeStudent(null)}
         onNotify={onNotify}
       />
@@ -1046,6 +1127,77 @@ export const DatabasePage: React.FC<DatabasePageProps> = ({
                   </div>
                 );
               })()}
+
+              {/* Position & WhatsApp */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Posisi Pemain
+                  </label>
+                  <select
+                    value={form.posisi}
+                    onChange={(e) =>
+                      setForm({ ...form, posisi: e.target.value as PlayerPosition | '' })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
+                  >
+                    <option value="">-- Pilih Posisi (Opsional) --</option>
+                    {PLAYER_POSITIONS.map((pos) => (
+                      <option key={pos} value={pos}>
+                        {pos}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    No. WhatsApp Orang Tua / Siswa (Opsional)
+                  </label>
+                  <input
+                    type="tel"
+                    value={form.no_whatsapp}
+                    onChange={(e) => setForm({ ...form, no_whatsapp: e.target.value })}
+                    placeholder="Contoh: 081234567890"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#C8232C]"
+                  />
+                </div>
+              </div>
+
+              {/* Height & Weight (Optional / Non-Mandatory, Synced with Raport) */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Tinggi Badan — cm{' '}
+                    <span className="text-[11px] font-normal text-slate-400">(opsional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={50}
+                    max={230}
+                    step={0.5}
+                    value={form.tinggi_cm}
+                    onChange={(e) => setForm({ ...form, tinggi_cm: e.target.value })}
+                    placeholder="Contoh: 155"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#C8232C]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Berat Badan — kg{' '}
+                    <span className="text-[11px] font-normal text-slate-400">(opsional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={15}
+                    max={150}
+                    step={0.5}
+                    value={form.berat_kg}
+                    onChange={(e) => setForm({ ...form, berat_kg: e.target.value })}
+                    placeholder="Contoh: 45"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-[#C8232C]"
+                  />
+                </div>
+              </div>
 
               <div className="pt-2 border-t border-slate-100 space-y-3">
                 <p className="text-xs font-semibold text-red-600">

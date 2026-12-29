@@ -3,6 +3,9 @@ import { Menu, ScanBarcode } from 'lucide-react';
 import type {
   AttendanceLog,
   AuthSession,
+  CoachAttendanceLog,
+  CoachPayrollRecord,
+  CoachProfile,
   Evaluation,
   GalleryTab,
   MediaItem,
@@ -10,11 +13,13 @@ import type {
   NavPage,
   Personnel,
   Quarter,
+  SkillParamKey,
   Student,
   StudentDocument,
   StudentPhotoMap,
   TrainingSchedule,
   TuitionPayment,
+  WaAutoConfig,
 } from './types';
 import { academyService, isSupabaseConfigured } from './services/academyService';
 import { computeAge, getAutoKU } from './utils/calculations';
@@ -24,24 +29,37 @@ import { ArchivePage } from './components/ArchivePage';
 import { BarcodeAttendancePage } from './components/BarcodeAttendancePage';
 import { BarcodeLoginModal } from './components/BarcodeLoginModal';
 import { BottomNav } from './components/BottomNav';
+import { CoachAttendancePage } from './components/CoachAttendancePage';
 import { CoachInputPage } from './components/CoachInputPage';
+import { CoachPayrollPage } from './components/CoachPayrollPage';
 import { CoachSchedulePage } from './components/CoachSchedulePage';
 import { DatabasePage } from './components/DatabasePage';
+import { FinancialReportPage } from './components/FinancialReportPage';
 import { GallerySchedulePage } from './components/GallerySchedulePage';
 import { KuEvaluationPage } from './components/KuEvaluationPage';
 import { LiveWibClock } from './components/LiveWibClock';
 import { OverviewPage } from './components/OverviewPage';
+import { PermitAttendancePage } from './components/PermitAttendancePage';
 import { PersonnelPage } from './components/PersonnelPage';
 import { ReportCardPage } from './components/ReportCardPage';
+import { RosterPage } from './components/RosterPage';
 import { canRoleAccessPage, Sidebar } from './components/Sidebar';
 import { Toast, type ToastMessage } from './components/Toast';
 import { TuitionPage } from './components/TuitionPage';
 
 const PAGE_META: Record<NavPage, { title: string; breadcrumb: string }> = {
   overview: { title: 'Overview & Dashboard', breadcrumb: 'Overview' },
-  'coach-input': { title: 'Input Coach (Raport & Absen)', breadcrumb: 'Input Coach' },
+  'coach-input': { title: 'Input Raport (Penilaian & Parameter)', breadcrumb: 'Input Raport' },
   'ku-evaluation': { title: 'Evaluasi Siswa', breadcrumb: 'Evaluasi Siswa' },
-  'barcode-attendance': { title: 'Absensi Barcode Harian', breadcrumb: 'Absensi Barcode' },
+  roster: { title: 'Roaster Siswa per Kelompok Umur', breadcrumb: 'Roaster Siswa' },
+  'barcode-attendance': { title: 'Absensi Siswa Harian', breadcrumb: 'Absensi Siswa' },
+  'absensi-izin': { title: 'Absensi Izin Siswa', breadcrumb: 'Absensi Izin' },
+  'coach-attendance': { title: 'Absensi Pelatih SGBA', breadcrumb: 'Absensi Pelatih' },
+  'coach-payroll': { title: 'Pembayaran & Laporan Pelatih', breadcrumb: 'Pembayaran Pelatih' },
+  'financial-report': {
+    title: 'Laporan Keuangan (Iuran & Payroll)',
+    breadcrumb: 'Laporan Keuangan',
+  },
   database: { title: 'Database & Search Siswa', breadcrumb: 'Database Siswa' },
   tuition: { title: 'Iuran Siswa & Tunggakan', breadcrumb: 'Iuran Siswa' },
   archive: { title: 'Arsip Dokumen Siswa', breadcrumb: 'Arsip Dokumen' },
@@ -66,6 +84,19 @@ export function App() {
   const [attendanceLogs, setAttendanceLogs] = useState<AttendanceLog[]>(
     initial.attendanceLogs
   );
+  const [coachProfiles, setCoachProfiles] = useState<CoachProfile[]>(
+    initial.coachProfiles
+  );
+  const [coachAttendanceLogs, setCoachAttendanceLogs] = useState<CoachAttendanceLog[]>(
+    initial.coachAttendanceLogs
+  );
+  const [coachPayroll, setCoachPayroll] = useState<CoachPayrollRecord[]>(
+    initial.coachPayroll
+  );
+  const [visibleReportParams, setVisibleReportParams] = useState<SkillParamKey[]>(
+    initial.visibleReportParams
+  );
+  const [waAutoConfig, setWaAutoConfig] = useState<WaAutoConfig>(initial.waAutoConfig);
 
   const [authSession, setAuthSession] = useState<AuthSession>(() =>
     academyService.getAuthSession()
@@ -101,6 +132,17 @@ export function App() {
   useEffect(() => academyService.savePersonnel(personnel), [personnel]);
   useEffect(() => academyService.savePayments(payments), [payments]);
   useEffect(() => academyService.saveAttendanceLogs(attendanceLogs), [attendanceLogs]);
+  useEffect(() => academyService.saveCoachProfiles(coachProfiles), [coachProfiles]);
+  useEffect(
+    () => academyService.saveCoachAttendanceLogs(coachAttendanceLogs),
+    [coachAttendanceLogs]
+  );
+  useEffect(() => academyService.saveCoachPayroll(coachPayroll), [coachPayroll]);
+  useEffect(
+    () => academyService.saveVisibleReportParams(visibleReportParams),
+    [visibleReportParams]
+  );
+  useEffect(() => academyService.saveWaAutoConfig(waAutoConfig), [waAutoConfig]);
   useEffect(() => academyService.setAuthSession(authSession), [authSession]);
   useEffect(() => academyService.setCoachName(coachName), [coachName]);
 
@@ -181,7 +223,7 @@ export function App() {
       setLoginPromptReason(undefined);
       notify(
         person.role === 'Coach'
-          ? `Selamat datang, ${person.nama} (Coach). Anda diarahkan ke menu Input Coach.`
+          ? `Selamat datang, ${person.nama} (Coach). Anda diarahkan ke menu Input Raport.`
           : `Selamat datang, ${person.nama} (Admin). Seluruh menu telah dibuka.`,
         'success'
       );
@@ -214,7 +256,7 @@ export function App() {
     [role, handleLockedMenuClick]
   );
 
-  // Upsert evaluation by unique_key
+  // Upsert evaluation by unique_key AND sync tinggi_cm / berat_kg back to Database Siswa
   const handleSaveEvaluation = useCallback((evaluation: Evaluation) => {
     setEvaluations((prev) => {
       const idx = prev.findIndex((e) => e.unique_key === evaluation.unique_key);
@@ -225,6 +267,19 @@ export function App() {
       }
       return [...prev, evaluation];
     });
+    if (evaluation.tinggi_cm > 0 || evaluation.berat_kg > 0) {
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.nomor_id === evaluation.nomor_id
+            ? {
+                ...s,
+                tinggi_cm: evaluation.tinggi_cm > 0 ? evaluation.tinggi_cm : s.tinggi_cm,
+                berat_kg: evaluation.berat_kg > 0 ? evaluation.berat_kg : s.berat_kg,
+              }
+            : s
+        )
+      );
+    }
   }, []);
 
   const handleAddStudent = useCallback((student: Student) => {
@@ -299,6 +354,10 @@ export function App() {
     setSchedules((prev) => [...prev, schedule]);
   }, []);
 
+  const handleUpdateSchedule = useCallback((schedule: TrainingSchedule) => {
+    setSchedules((prev) => prev.map((s) => (s.id === schedule.id ? schedule : s)));
+  }, []);
+
   const handleDeleteSchedule = useCallback((id: string) => {
     setSchedules((prev) => prev.filter((s) => s.id !== id));
   }, []);
@@ -346,6 +405,43 @@ export function App() {
   const handleDeleteAttendanceLog = useCallback((id: string) => {
     setAttendanceLogs((prev) => prev.filter((l) => l.id !== id));
   }, []);
+
+  const handleUpdateCoachProfile = useCallback((coach: CoachProfile) => {
+    setCoachProfiles((prev) => prev.map((c) => (c.id === coach.id ? coach : c)));
+  }, []);
+
+  const handleAddCoachAttendanceLog = useCallback((log: CoachAttendanceLog) => {
+    setCoachAttendanceLogs((prev) => [log, ...prev]);
+  }, []);
+
+  const handleDeleteCoachAttendanceLog = useCallback((id: string) => {
+    setCoachAttendanceLogs((prev) => prev.filter((l) => l.id !== id));
+  }, []);
+
+  const handleUpsertCoachPayroll = useCallback((record: CoachPayrollRecord) => {
+    setCoachPayroll((prev) => {
+      const idx = prev.findIndex((r) => r.unique_key === record.unique_key);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = record;
+        return next;
+      }
+      return [...prev, record];
+    });
+  }, []);
+
+  const handleBulkImportCoachPayroll = useCallback(
+    (updatedCoaches: CoachProfile[], updatedRecords: CoachPayrollRecord[]) => {
+      setCoachProfiles(updatedCoaches);
+      setCoachPayroll((prev) => {
+        const map = new Map<string, CoachPayrollRecord>();
+        prev.forEach((r) => map.set(r.unique_key, r));
+        updatedRecords.forEach((r) => map.set(r.unique_key, r));
+        return Array.from(map.values());
+      });
+    },
+    []
+  );
 
   const meta = PAGE_META[activePage];
 
@@ -450,6 +546,8 @@ export function App() {
               studentPhotos={studentPhotos}
               evaluations={evaluations}
               media={media}
+              schedules={schedules}
+              coachProfiles={coachProfiles}
               role={role}
               onNavigate={handleNavigate}
               onOpenLogin={() => openLoginModal()}
@@ -461,6 +559,8 @@ export function App() {
               students={students}
               evaluations={evaluations}
               coachName={coachName}
+              visibleReportParams={visibleReportParams}
+              onChangeVisibleReportParams={setVisibleReportParams}
               onCoachNameChange={setCoachName}
               onSaveEvaluation={handleSaveEvaluation}
               onNavigate={handleNavigate}
@@ -479,11 +579,23 @@ export function App() {
             />
           )}
 
+          {activePage === 'roster' && canRoleAccessPage(role, 'roster') && (
+            <RosterPage
+              students={students}
+              studentPhotos={studentPhotos}
+              evaluations={evaluations}
+              visibleReportParams={visibleReportParams}
+              onNavigate={handleNavigate}
+              onNotify={notify}
+            />
+          )}
+
           {activePage === 'barcode-attendance' &&
             canRoleAccessPage(role, 'barcode-attendance') && (
               <BarcodeAttendancePage
                 students={students}
                 logs={attendanceLogs}
+                schedules={schedules}
                 recorderName={
                   role === 'Admin'
                     ? 'Administrator'
@@ -494,6 +606,66 @@ export function App() {
                 onNotify={notify}
               />
             )}
+
+          {activePage === 'absensi-izin' && canRoleAccessPage(role, 'absensi-izin') && (
+            <PermitAttendancePage
+              students={students}
+              studentPhotos={studentPhotos}
+              logs={attendanceLogs}
+              role={role}
+              recorderName={
+                role === 'Admin'
+                  ? 'Administrator'
+                  : role === 'Coach'
+                    ? authSession.personnel?.nama || coachName || 'Coach'
+                    : 'Portal Mandiri Siswa'
+              }
+              onAddLog={handleAddAttendanceLog}
+              onDeleteLog={handleDeleteAttendanceLog}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'coach-attendance' &&
+            canRoleAccessPage(role, 'coach-attendance') && (
+              <CoachAttendancePage
+                coaches={coachProfiles}
+                logs={coachAttendanceLogs}
+                role={role}
+                recorderName={
+                  role === 'Admin'
+                    ? 'Administrator'
+                    : authSession.personnel?.nama || coachName || 'Coach'
+                }
+                onAddLog={handleAddCoachAttendanceLog}
+                onDeleteLog={handleDeleteCoachAttendanceLog}
+                onNotify={notify}
+              />
+            )}
+
+          {activePage === 'coach-payroll' && role === 'Admin' && (
+            <CoachPayrollPage
+              coaches={coachProfiles}
+              attendanceLogs={coachAttendanceLogs}
+              payrollRecords={coachPayroll}
+              onUpdateCoachProfile={handleUpdateCoachProfile}
+              onUpsertPayroll={handleUpsertCoachPayroll}
+              onBulkImportPayroll={handleBulkImportCoachPayroll}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'financial-report' && role === 'Admin' && (
+            <FinancialReportPage
+              students={students}
+              payments={payments}
+              coaches={coachProfiles}
+              coachAttendanceLogs={coachAttendanceLogs}
+              coachPayroll={coachPayroll}
+              onNavigate={handleNavigate}
+              onNotify={notify}
+            />
+          )}
 
           {activePage === 'database' && canRoleAccessPage(role, 'database') && (
             <DatabasePage
@@ -529,8 +701,14 @@ export function App() {
           {activePage === 'report-card' && canRoleAccessPage(role, 'report-card') && (
             <ReportCardPage
               students={students}
+              studentPhotos={studentPhotos}
               evaluations={evaluations}
+              attendanceLogs={attendanceLogs}
+              role={role}
+              visibleReportParams={visibleReportParams}
+              onChangeVisibleReportParams={setVisibleReportParams}
               onNavigate={handleNavigate}
+              onNotify={notify}
               initialStudentId={focusStudentId}
               initialYear={focusYear}
               initialQuarter={focusQuarter}
@@ -541,12 +719,14 @@ export function App() {
             <GallerySchedulePage
               media={media}
               schedules={schedules}
+              coachProfiles={coachProfiles}
               role={role}
               coachName={coachName}
               initialTab={focusGalleryTab}
               onAddMedia={handleAddMedia}
               onDeleteMedia={handleDeleteMedia}
               onAddSchedule={handleAddSchedule}
+              onUpdateSchedule={handleUpdateSchedule}
               onDeleteSchedule={handleDeleteSchedule}
               onNotify={notify}
             />
@@ -564,9 +744,13 @@ export function App() {
           {activePage === 'tuition' && canRoleAccessPage(role, 'tuition') && (
             <TuitionPage
               students={students}
+              studentPhotos={studentPhotos}
               payments={payments}
               role={role}
               actorName={authSession.personnel?.nama || role}
+              waAutoConfig={waAutoConfig}
+              onUpdateWaAutoConfig={setWaAutoConfig}
+              onUpdateStudent={handleUpdateStudent}
               onUpsertPayment={handleUpsertPayment}
               onBulkUpsertPayments={handleBulkUpsertPayments}
               onDeletePayment={handleDeletePayment}

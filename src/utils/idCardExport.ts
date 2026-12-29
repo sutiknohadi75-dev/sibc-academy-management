@@ -1,5 +1,6 @@
 import { SGBA_LOGO_PATH } from '../components/AcademyLogo';
 import type { Student } from '../types';
+import { getStudentInitials } from './calculations';
 
 function escapeHtml(value: string | number): string {
   return String(value)
@@ -34,10 +35,8 @@ function serializeSvgElement(
 
 function extractCardAssets(cardEl: HTMLElement): {
   logoUrl: string;
-  qrSvg: string;
   barcodeSvg: string;
 } {
-  const qrEl = cardEl.querySelector<SVGSVGElement>('[data-card-qr] svg');
   const barcodeEl = cardEl.querySelector<SVGSVGElement>(
     'svg[aria-label^="Barcode ID"]'
   );
@@ -48,22 +47,27 @@ function extractCardAssets(cardEl: HTMLElement): {
 
   return {
     logoUrl: resolvedLogoUrl,
-    qrSvg: serializeSvgElement(qrEl, 76, 76),
     barcodeSvg: serializeSvgElement(barcodeEl, 260, 58),
   };
 }
 
 function buildStudentIdCardPrintHtml(
   student: Student,
-  assets: { logoUrl: string; qrSvg: string; barcodeSvg: string }
+  assets: { logoUrl: string; barcodeSvg: string; photoUrl?: string }
 ): string {
   const safeName = escapeHtml(student.nama);
   const safeId = escapeHtml(student.nomor_id);
   const safeJersey = escapeHtml(student.nomor_punggung);
   const safeKu = escapeHtml(student.kelompok);
   const safeGender = escapeHtml(student.gender);
+  const safePosition = escapeHtml(student.posisi || 'Belum diatur');
   const safeBirthAge = `${escapeHtml(student.tahun_kelahiran)} · ${escapeHtml(student.umur)} th`;
   const safeLogoUrl = escapeHtml(assets.logoUrl);
+  const safeInitials = escapeHtml(getStudentInitials(student.nama));
+
+  const photoMarkup = assets.photoUrl
+    ? `<img src="${escapeHtml(assets.photoUrl)}" alt="${safeName}" />`
+    : `<div class="photo-fallback"><div class="photo-initials">${safeInitials}</div><div class="photo-tag">SGBA</div></div>`;
 
   return `<!DOCTYPE html>
 <html lang="id">
@@ -186,10 +190,10 @@ function buildStudentIdCardPrintHtml(
     }
 
     .label {
-      font-size: 9.5px;
+      font-size: 9px;
       font-weight: 600;
       color: #94A3B8;
-      margin-bottom: 2px;
+      margin-bottom: 1px;
     }
 
     .athlete-name {
@@ -197,18 +201,22 @@ function buildStudentIdCardPrintHtml(
       font-weight: 800;
       color: #142157;
       line-height: 1.25;
-      margin-bottom: 10px;
+      margin-bottom: 9px;
       word-break: break-word;
     }
 
     .meta-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px 12px;
+      gap: 7px 10px;
+    }
+
+    .meta-full {
+      grid-column: span 2;
     }
 
     .meta-value {
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 600;
       color: #334155;
       line-height: 1.3;
@@ -224,21 +232,54 @@ function buildStudentIdCardPrintHtml(
       font-weight: 700;
     }
 
-    .qr-box {
+    .meta-value.pos {
+      color: #142157;
+      font-weight: 700;
+    }
+
+    .photo-box {
       flex-shrink: 0;
-      padding: 7px;
+      width: 82px;
+      height: 104px;
       border-radius: 10px;
-      border: 1px solid #E2E8F0;
-      background: #FFFFFF;
+      border: 2px solid #E2E8F0;
+      overflow: hidden;
+      background: #F1F5F9;
       display: flex;
       align-items: center;
       justify-content: center;
     }
 
-    .qr-box svg {
-      width: 74px;
-      height: 74px;
+    .photo-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
       display: block;
+    }
+
+    .photo-fallback {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(135deg, #142157 0%, #C8232C 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+    }
+
+    .photo-initials {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .photo-tag {
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #DBEAFE;
+      margin-top: 4px;
     }
 
     .card-footer {
@@ -308,9 +349,13 @@ function buildStudentIdCardPrintHtml(
             <div class="label">Lahir / Usia</div>
             <div class="meta-value">${safeBirthAge}</div>
           </div>
+          <div class="meta-full">
+            <div class="label">Posisi Pemain</div>
+            <div class="meta-value pos">${safePosition}</div>
+          </div>
         </div>
       </div>
-      <div class="qr-box">${assets.qrSvg}</div>
+      <div class="photo-box">${photoMarkup}</div>
     </div>
     <div class="card-footer">${assets.barcodeSvg}</div>
   </div>
@@ -320,14 +365,15 @@ function buildStudentIdCardPrintHtml(
 
 export function printStudentIdCard(
   student: Student,
-  cardEl: HTMLElement | null
+  cardEl: HTMLElement | null,
+  photoUrl?: string
 ): { ok: true } | { ok: false; reason: 'popup_blocked' | 'missing_card' } {
   if (!cardEl) {
     return { ok: false, reason: 'missing_card' };
   }
 
   const assets = extractCardAssets(cardEl);
-  const html = buildStudentIdCardPrintHtml(student, assets);
+  const html = buildStudentIdCardPrintHtml(student, { ...assets, photoUrl });
 
   let printWindow: Window | null = null;
   try {
@@ -423,14 +469,16 @@ function loadSvgAsImage(svgMarkup: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function loadImageUrl(url: string): Promise<HTMLImageElement | null> {
+function loadImageUrl(url?: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     if (!url) {
       resolve(null);
       return;
     }
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!url.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = url;
@@ -456,6 +504,31 @@ function drawRoundedRect(
   ctx.lineTo(x, y + r);
   ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
+}
+
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const boxRatio = w / Math.max(1, h);
+  let sx = 0;
+  let sy = 0;
+  let sw = img.naturalWidth;
+  let sh = img.naturalHeight;
+
+  if (imgRatio > boxRatio) {
+    sw = img.naturalHeight * boxRatio;
+    sx = (img.naturalWidth - sw) / 2;
+  } else {
+    sh = img.naturalWidth / boxRatio;
+    sy = (img.naturalHeight - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
 function wrapTextLines(
@@ -486,20 +559,21 @@ function wrapTextLines(
 
 export async function downloadStudentIdCardPng(
   student: Student,
-  cardEl: HTMLElement | null
+  cardEl: HTMLElement | null,
+  photoUrl?: string
 ): Promise<boolean> {
   if (!cardEl) return false;
 
-  const { logoUrl, qrSvg, barcodeSvg } = extractCardAssets(cardEl);
-  const [logoImg, qrImg, barcodeImg] = await Promise.all([
+  const { logoUrl, barcodeSvg } = extractCardAssets(cardEl);
+  const [logoImg, photoImg, barcodeImg] = await Promise.all([
     loadImageUrl(logoUrl),
-    loadSvgAsImage(qrSvg),
+    loadImageUrl(photoUrl),
     loadSvgAsImage(barcodeSvg),
   ]);
 
-  // High-resolution crisp ID card (1000 x 650 px)
+  // High-resolution crisp ID card (1000 x 680 px)
   const W = 1000;
-  const H = 650;
+  const H = 680;
   const pad = 24;
   const cardX = pad;
   const cardY = pad;
@@ -524,13 +598,13 @@ export async function downloadStudentIdCardPng(
   ctx.fillRect(cardX, cardY, cardW, cardH);
 
   // Header (#142157 Royal Navy)
-  const headerH = 148;
+  const headerH = 144;
   ctx.fillStyle = '#142157';
   ctx.fillRect(cardX, cardY, cardW, headerH);
 
   // Logo shield white badge
   const logoBoxX = cardX + 42;
-  const logoBoxY = cardY + 34;
+  const logoBoxY = cardY + 32;
   const logoBoxSize = 80;
   drawRoundedRect(ctx, logoBoxX, logoBoxY, logoBoxSize, logoBoxSize, 18);
   ctx.fillStyle = '#FFFFFF';
@@ -553,7 +627,7 @@ export async function downloadStudentIdCardPng(
   ctx.fillStyle = '#FFFFFF';
   ctx.font =
     '800 34px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('SGBA', logoBoxX + logoBoxSize + 24, cardY + 72);
+  ctx.fillText('SGBA', logoBoxX + logoBoxSize + 24, cardY + 70);
 
   ctx.fillStyle = '#BFDBFE';
   ctx.font =
@@ -561,7 +635,7 @@ export async function downloadStudentIdCardPng(
   ctx.fillText(
     'Semen Gresik Basketball Academy',
     logoBoxX + logoBoxSize + 24,
-    cardY + 104
+    cardY + 102
   );
 
   // Jersey number on right
@@ -570,7 +644,7 @@ export async function downloadStudentIdCardPng(
     '800 34px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
   const jerseyText = `#${student.nomor_punggung}`;
   const jerseyWidth = ctx.measureText(jerseyText).width;
-  ctx.fillText(jerseyText, cardX + cardW - 42 - jerseyWidth, cardY + 86);
+  ctx.fillText(jerseyText, cardX + cardW - 42 - jerseyWidth, cardY + 84);
 
   // Crimson accent stripe
   const stripeY = cardY + headerH;
@@ -580,43 +654,66 @@ export async function downloadStudentIdCardPng(
 
   // Body area
   const bodyTop = stripeY + stripeH;
-  const footerH = 152;
+  const footerH = 148;
   const footerTop = cardY + cardH - footerH;
 
-  // QR Box on right
-  const qrBoxSize = 188;
-  const qrBoxX = cardX + cardW - 42 - qrBoxSize;
-  const qrBoxY = bodyTop + 38;
-  drawRoundedRect(ctx, qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 20);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.lineWidth = 2;
+  // Student Photo Portrait Box on right (replaces square QR code)
+  const photoW = 198;
+  const photoH = 248;
+  const photoX = cardX + cardW - 42 - photoW;
+  const photoY = bodyTop + 34;
+
+  ctx.save();
+  drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 22);
+  ctx.clip();
+  if (photoImg) {
+    drawCoverImage(ctx, photoImg, photoX, photoY, photoW, photoH);
+  } else {
+    const grad = ctx.createLinearGradient(photoX, photoY, photoX + photoW, photoY + photoH);
+    grad.addColorStop(0, '#142157');
+    grad.addColorStop(1, '#C8232C');
+    ctx.fillStyle = grad;
+    ctx.fillRect(photoX, photoY, photoW, photoH);
+
+    const initials = getStudentInitials(student.nama);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font =
+      '800 64px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(initials, photoX + photoW / 2, photoY + photoH / 2 + 12);
+
+    ctx.fillStyle = '#DBEAFE';
+    ctx.font =
+      '700 20px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText('SGBA', photoX + photoW / 2, photoY + photoH / 2 + 52);
+    ctx.textAlign = 'left';
+  }
+  ctx.restore();
+
+  drawRoundedRect(ctx, photoX, photoY, photoW, photoH, 22);
+  ctx.lineWidth = 4;
   ctx.strokeStyle = '#E2E8F0';
   ctx.stroke();
 
-  if (qrImg) {
-    ctx.drawImage(qrImg, qrBoxX + 16, qrBoxY + 16, qrBoxSize - 32, qrBoxSize - 32);
-  }
-
   // Left athlete text column
   const leftX = cardX + 42;
-  const maxTextW = qrBoxX - leftX - 32;
+  const maxTextW = photoX - leftX - 32;
 
   ctx.fillStyle = '#94A3B8';
   ctx.font =
-    '600 20px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Nama Atlet', leftX, bodyTop + 56);
+    '600 18px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('Nama Atlet', leftX, bodyTop + 50);
 
   ctx.fillStyle = '#142157';
   ctx.font =
-    '800 34px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    '800 32px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   const nameLines = wrapTextLines(ctx, student.nama, maxTextW, 2);
   nameLines.forEach((line, idx) => {
-    ctx.fillText(line, leftX, bodyTop + 98 + idx * 40);
+    ctx.fillText(line, leftX, bodyTop + 90 + idx * 38);
   });
 
-  // Metadata 2x2 grid
-  const gridStartY = bodyTop + (nameLines.length > 1 ? 186 : 162);
+  // Metadata grid (Nomor ID, KU, Kategori, Lahir/Usia, Posisi)
+  const gridStartY = bodyTop + (nameLines.length > 1 ? 168 : 144);
   const col2X = leftX + Math.min(285, Math.floor(maxTextW * 0.52));
 
   const drawMeta = (
@@ -629,24 +726,31 @@ export async function downloadStudentIdCardPng(
   ) => {
     ctx.fillStyle = '#94A3B8';
     ctx.font =
-      '600 18px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      '600 16px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.fillText(label, x, y);
     ctx.fillStyle = color;
     ctx.font = mono
-      ? '700 24px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace'
-      : '700 24px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(val, x, y + 32);
+      ? '700 22px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace'
+      : '700 22px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(val, x, y + 28);
   };
 
   drawMeta(leftX, gridStartY, 'Nomor ID', student.nomor_id, '#142157', true);
   drawMeta(col2X, gridStartY, 'Kelompok Umur', student.kelompok, '#C8232C');
-  drawMeta(leftX, gridStartY + 72, 'Kategori', student.gender, '#334155');
+  drawMeta(leftX, gridStartY + 62, 'Kategori', student.gender, '#334155');
   drawMeta(
     col2X,
-    gridStartY + 72,
+    gridStartY + 62,
     'Lahir / Usia',
     `${student.tahun_kelahiran} · ${student.umur} th`,
     '#334155'
+  );
+  drawMeta(
+    leftX,
+    gridStartY + 124,
+    'Posisi Pemain',
+    student.posisi || 'Belum diatur',
+    '#142157'
   );
 
   // Footer area

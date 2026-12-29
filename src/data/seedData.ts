@@ -1,5 +1,8 @@
 import type {
   AttendanceLog,
+  CoachAttendanceLog,
+  CoachPayrollRecord,
+  CoachProfile,
   Evaluation,
   MediaItem,
   PaymentMethod,
@@ -33,13 +36,37 @@ export const GALLERY_IMAGES = {
   hero: '/src/assets/images/hero_sibc_training_1798432858616.jpg',
 };
 
-const COACH_POOL = [
-  'Coach Hendra Wijaya',
-  'Coach Raka Pratama',
-  'Coach Dimas Santoso',
-  'Coach Nadia Kusuma',
-  'Coach Bagus Setiawan',
+export const SKILL_CATEGORY_IMAGES: Record<
+  'passing' | 'dribbling' | 'shooting' | 'ability' | 'mentality',
+  string
+> = {
+  passing: '/src/assets/images/sgba_skill_passing_1798513964051.jpg',
+  dribbling: '/src/assets/images/sgba_skill_dribbling_1798513965073.jpg',
+  shooting: '/src/assets/images/sgba_skill_shooting_1798513965414.jpg',
+  ability: '/src/assets/images/sgba_skill_ability_1798513966200.jpg',
+  mentality: '/src/assets/images/sgba_skill_mentality_1798513966142.jpg',
+};
+
+export const SEED_COACH_PROFILES: CoachProfile[] = [
+  { id: 'coach-sumiati', nama: 'Sumiati', no_telepon: '081234560001', fee_per_coming: 130000, barcode_code: 'CCH-SGBA-001' },
+  { id: 'coach-maxma', nama: 'Maxma', no_telepon: '081234560002', fee_per_coming: 70000, barcode_code: 'CCH-SGBA-002' },
+  { id: 'coach-ari', nama: 'Ari', no_telepon: '081234560003', fee_per_coming: 70000, barcode_code: 'CCH-SGBA-003' },
+  { id: 'coach-hanum', nama: 'Hanum', no_telepon: '081234560004', fee_per_coming: 70000, barcode_code: 'CCH-SGBA-004' },
+  { id: 'coach-ulya', nama: 'Ulya', no_telepon: '081234560005', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-005' },
+  { id: 'coach-okta', nama: 'Okta', no_telepon: '081234560006', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-006' },
+  { id: 'coach-dika', nama: 'Dika', no_telepon: '081234560007', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-007' },
+  { id: 'coach-dodok', nama: 'Dodok', no_telepon: '081234560008', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-008' },
+  { id: 'coach-firman', nama: 'Firman', no_telepon: '081234560009', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-009' },
+  { id: 'coach-dimas', nama: 'Dimas', no_telepon: '081234560010', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-010' },
+  { id: 'coach-wahyu', nama: 'Wahyu', no_telepon: '081234560011', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-011' },
+  { id: 'coach-redy', nama: 'Redy', no_telepon: '081234560012', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-012' },
+  { id: 'coach-ryan', nama: 'Ryan', no_telepon: '081234560013', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-013' },
+  { id: 'coach-fudin', nama: 'Fudin', no_telepon: '081234560014', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-014' },
+  { id: 'coach-iqbal', nama: 'Iqbal', no_telepon: '081234560015', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-015' },
+  { id: 'coach-isbet', nama: 'Isbet', no_telepon: '081234560016', fee_per_coming: 60000, barcode_code: 'CCH-SGBA-016' },
 ];
+
+const COACH_POOL = SEED_COACH_PROFILES.map((c) => `Coach ${c.nama}`);
 
 const COACH_NOTES_POOL = [
   'Perkembangan ball handling dan visi passing meningkat signifikan. Tetap jaga konsistensi tembakan jarak menengah dan komunikasi saat defense.',
@@ -269,22 +296,22 @@ export function createSeedDocuments(): StudentDocument[] {
 export const SEED_MEDIA: MediaItem[] = [
   {
     id: 'med-7',
-    judul: 'Kejurkab Basket Pelajar Gresik 2025 — Final U16 Putra',
+    judul: 'Kejurkab Basket Pelajar Gresik — Juara 1 U16 Putra',
     tipe: 'Foto',
     kelompok: 'SIBA U16 PA',
-    kategori_event: 'Turnamen',
+    kategori_event: 'Champion',
     tanggal_upload: '2025-12-20',
-    uploader: 'Admin SIBC',
-    url: GALLERY_IMAGES.sparring,
+    uploader: 'Admin SGBA',
+    url: HERO_BANNER_IMAGE,
   },
   {
     id: 'med-8',
-    judul: 'SIBA Cup 2025 — Highlight Pertandingan Semifinal U14',
+    judul: 'SIBA Cup — Highlight Pertandingan Final U14',
     tipe: 'Video',
     kelompok: 'SIBA U14 PA',
-    kategori_event: 'Turnamen',
+    kategori_event: 'Champion',
     tanggal_upload: '2025-12-18',
-    uploader: 'Coach Hendra Wijaya',
+    uploader: 'Coach Sumiati',
     url: GALLERY_IMAGES.hero,
     thumbnail_url: GALLERY_IMAGES.hero,
     durasi: '04:18',
@@ -296,7 +323,7 @@ export const SEED_MEDIA: MediaItem[] = [
     kelompok: 'SIBA U16 PA',
     kategori_event: 'Latihan Rutin',
     tanggal_upload: '2025-12-16',
-    uploader: 'Coach Hendra Wijaya',
+    uploader: 'Coach Sumiati',
     url: GALLERY_IMAGES.hero,
   },
   {
@@ -306,17 +333,17 @@ export const SEED_MEDIA: MediaItem[] = [
     kelompok: 'SIBA U14 PA',
     kategori_event: 'Latihan Rutin',
     tanggal_upload: '2025-12-14',
-    uploader: 'Coach Raka Pratama',
+    uploader: 'Coach Maxma',
     url: GALLERY_IMAGES.dribble,
   },
   {
     id: 'med-3',
-    judul: 'Shooting Clinic & Evaluasi Form Tembakan Putri',
+    judul: 'Piala Bupati Gresik — Champion Kategori Putri U14',
     tipe: 'Foto',
     kelompok: 'SIBA U14 PI',
-    kategori_event: 'Event',
+    kategori_event: 'Champion',
     tanggal_upload: '2025-12-11',
-    uploader: 'Coach Nadia Kusuma',
+    uploader: 'Coach Hanum',
     url: GALLERY_IMAGES.shooting,
   },
   {
@@ -326,7 +353,7 @@ export const SEED_MEDIA: MediaItem[] = [
     kelompok: 'SIBA U14 PA',
     kategori_event: 'Sparring',
     tanggal_upload: '2025-12-07',
-    uploader: 'Coach Dimas Santoso',
+    uploader: 'Coach Ari',
     url: GALLERY_IMAGES.sparring,
   },
   {
@@ -336,53 +363,55 @@ export const SEED_MEDIA: MediaItem[] = [
     kelompok: 'SIBA U12 PA',
     kategori_event: 'Sparring',
     tanggal_upload: '2025-12-05',
-    uploader: 'Admin SIBC',
+    uploader: 'Admin SGBA',
     url: GALLERY_IMAGES.sparring,
     thumbnail_url: GALLERY_IMAGES.sparring,
     durasi: '03:45',
   },
   {
     id: 'med-6',
-    judul: 'Dokumentasi Fundamental Camp U10 Putri',
-    tipe: 'Video',
+    judul: 'Festival Basket Jawa Timur — Champion U10 Putri',
+    tipe: 'Foto',
     kelompok: 'SIBA U10 PI',
-    kategori_event: 'Event',
+    kategori_event: 'Champion',
     tanggal_upload: '2025-11-29',
-    uploader: 'Coach Nadia Kusuma',
-    url: GALLERY_IMAGES.shooting,
-    thumbnail_url: GALLERY_IMAGES.shooting,
-    durasi: '05:12',
+    uploader: 'Coach Ulya',
+    url: GALLERY_IMAGES.dribble,
+  },
+  {
+    id: 'med-9',
+    judul: 'Flyer Pendaftaran SIBA Cup & Seleksi KU SGBA',
+    tipe: 'Foto',
+    kelompok: 'SIBA U14 PA',
+    kategori_event: 'Flyer Event',
+    tanggal_upload: '2025-12-22',
+    uploader: 'Admin SGBA',
+    url: HERO_BANNER_IMAGE,
   },
 ];
 
 export const SEED_PERSONNEL: Personnel[] = [
   {
     id: 'per-adm-001',
-    nama: 'Admin Utama SIBC',
+    nama: 'Admin Utama SGBA',
     role: 'Admin',
     barcode_code: 'ADM-2026-001',
     created_at: '2025-07-01',
   },
+  ...SEED_COACH_PROFILES.map((coach) => ({
+    id: `per-${coach.id}`,
+    nama: coach.nama,
+    role: 'Coach' as const,
+    barcode_code: coach.barcode_code,
+    created_at: '2025-07-01',
+  })),
+  // Keep legacy quick coach barcode for seamless transition
   {
     id: 'per-cch-001',
-    nama: 'Coach Hendra Wijaya',
+    nama: 'Sumiati',
     role: 'Coach',
     barcode_code: 'CCH-2026-001',
     created_at: '2025-07-01',
-  },
-  {
-    id: 'per-cch-002',
-    nama: 'Coach Nadia Kusuma',
-    role: 'Coach',
-    barcode_code: 'CCH-2026-002',
-    created_at: '2025-07-05',
-  },
-  {
-    id: 'per-cch-003',
-    nama: 'Coach Raka Pratama',
-    role: 'Coach',
-    barcode_code: 'CCH-2026-003',
-    created_at: '2025-07-10',
   },
 ];
 
@@ -394,8 +423,9 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_pulang: '17:30',
     kelompok: 'SIBA U14 PA',
     jumlah_coach: 3,
-    lokasi: 'GOR Tri Dharma — Lap. A',
-    coach_names: ['Coach Hendra Wijaya', 'Coach Raka Pratama', 'Coach Dimas Santoso'],
+    lokasi: 'Sport Center Semen Gresik — Lap. A',
+    coach_names: ['Sumiati', 'Maxma', 'Dika'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-2',
@@ -403,9 +433,10 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_masuk: '17:30',
     waktu_pulang: '19:30',
     kelompok: 'SIBA U16 PA',
-    jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. A',
-    coach_names: ['Coach Hendra Wijaya', 'Coach Bagus Setiawan'],
+    jumlah_coach: 3,
+    lokasi: 'Sport Center Semen Gresik — Lap. A',
+    coach_names: ['Sumiati', 'Ari', 'Dodok'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-3',
@@ -413,9 +444,10 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_masuk: '15:30',
     waktu_pulang: '17:30',
     kelompok: 'SIBA U14 PI',
-    jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. A',
-    coach_names: ['Coach Nadia Kusuma', 'Coach Dimas Santoso'],
+    jumlah_coach: 3,
+    lokasi: 'Sport Center Semen Gresik — Lap. A',
+    coach_names: ['Hanum', 'Ulya', 'Firman'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-4',
@@ -424,8 +456,9 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_pulang: '17:00',
     kelompok: 'SIBA U12 PI',
     jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. B',
-    coach_names: ['Coach Nadia Kusuma', 'Coach Raka Pratama'],
+    lokasi: 'Sport Center Semen Gresik — Lap. B',
+    coach_names: ['Okta', 'Dimas'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-5',
@@ -433,9 +466,10 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_masuk: '15:30',
     waktu_pulang: '17:00',
     kelompok: 'SIBA U12 PA',
-    jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. A',
-    coach_names: ['Coach Raka Pratama', 'Coach Bagus Setiawan'],
+    jumlah_coach: 3,
+    lokasi: 'Sport Center Semen Gresik — Lap. A',
+    coach_names: ['Maxma', 'Wahyu', 'Redy'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-6',
@@ -444,8 +478,9 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_pulang: '19:30',
     kelompok: 'SIBA U16 PI',
     jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. A',
-    coach_names: ['Coach Nadia Kusuma', 'Coach Hendra Wijaya'],
+    lokasi: 'Sport Center Semen Gresik — Lap. A',
+    coach_names: ['Sumiati', 'Hanum'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-7',
@@ -454,8 +489,9 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_pulang: '17:30',
     kelompok: 'SIBA U14 PA',
     jumlah_coach: 3,
-    lokasi: 'GOR Tri Dharma — Lap. A',
-    coach_names: ['Coach Hendra Wijaya', 'Coach Raka Pratama', 'Coach Dimas Santoso'],
+    lokasi: 'Sport Center Semen Gresik — Lap. A',
+    coach_names: ['Ari', 'Ryan', 'Fudin'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-8',
@@ -464,8 +500,9 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_pulang: '17:00',
     kelompok: 'SIBA U10 PA',
     jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. B',
-    coach_names: ['Coach Bagus Setiawan', 'Coach Dimas Santoso'],
+    lokasi: 'Sport Center Semen Gresik — Lap. B',
+    coach_names: ['Iqbal', 'Isbet'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-9',
@@ -474,8 +511,9 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_pulang: '17:00',
     kelompok: 'SIBA U10 PI',
     jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. B',
-    coach_names: ['Coach Nadia Kusuma', 'Coach Bagus Setiawan'],
+    lokasi: 'Sport Center Semen Gresik — Lap. B',
+    coach_names: ['Ulya', 'Okta'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-10',
@@ -484,8 +522,9 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_pulang: '16:45',
     kelompok: 'SIBA U8 PI',
     jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. B',
-    coach_names: ['Coach Nadia Kusuma', 'Coach Raka Pratama'],
+    lokasi: 'Sport Center Semen Gresik — Lap. B',
+    coach_names: ['Hanum', 'Dika'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-11',
@@ -493,9 +532,10 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_masuk: '07:00',
     waktu_pulang: '09:00',
     kelompok: 'SIBA U10 PA',
-    jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. A',
-    coach_names: ['Coach Bagus Setiawan', 'Coach Raka Pratama'],
+    jumlah_coach: 3,
+    lokasi: 'Sport Center Semen Gresik — Lap. A',
+    coach_names: ['Dodok', 'Firman', 'Wahyu'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-12',
@@ -503,9 +543,10 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_masuk: '09:00',
     waktu_pulang: '11:00',
     kelompok: 'SIBA U12 PA',
-    jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. A',
-    coach_names: ['Coach Raka Pratama', 'Coach Dimas Santoso'],
+    jumlah_coach: 3,
+    lokasi: 'Sport Center Semen Gresik — Lap. A',
+    coach_names: ['Dimas', 'Redy', 'Ryan'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-13',
@@ -514,8 +555,9 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_pulang: '10:00',
     kelompok: 'SIBA U16 PA',
     jumlah_coach: 3,
-    lokasi: 'GOR Tri Dharma — Scrimmage',
-    coach_names: ['Coach Hendra Wijaya', 'Coach Dimas Santoso', 'Coach Bagus Setiawan'],
+    lokasi: 'Sport Center Semen Gresik — Scrimmage',
+    coach_names: ['Sumiati', 'Fudin', 'Iqbal'],
+    schedule_mode: 'weekly',
   },
   {
     id: 'sch-14',
@@ -523,9 +565,10 @@ export const SEED_SCHEDULES: TrainingSchedule[] = [
     waktu_masuk: '07:30',
     waktu_pulang: '09:30',
     kelompok: 'SIBA U14 PI',
-    jumlah_coach: 2,
-    lokasi: 'GOR Tri Dharma — Lap. B',
-    coach_names: ['Coach Nadia Kusuma', 'Coach Hendra Wijaya'],
+    jumlah_coach: 3,
+    lokasi: 'Sport Center Semen Gresik — Lap. B',
+    coach_names: ['Maxma', 'Ari', 'Isbet'],
+    schedule_mode: 'weekly',
   },
 ];
 
@@ -537,10 +580,6 @@ export function createSeedPayments(targetYear: number = CURRENT_YEAR): TuitionPa
 
   activeStudents.forEach((student, idx) => {
     for (let month = 1; month <= maxMonth; month++) {
-      // Realistic payment distribution relative to current real-time month:
-      // Earlier months: ~96%+ paid
-      // 1-2 months before current: ~85% paid (creates realistic arrears)
-      // Current month: ~65% paid (mix of Lunas, Belum Bayar bulan berjalan, dan Ada Tunggakan Lalu)
       let isPaid = true;
       if (maxMonth >= 3 && month === maxMonth - 2 && idx % 13 === 2) isPaid = false;
       if (maxMonth >= 2 && month === maxMonth - 1 && (idx % 9 === 1 || idx % 13 === 2)) {
@@ -555,6 +594,13 @@ export function createSeedPayments(targetYear: number = CURRENT_YEAR): TuitionPa
       const day = String(3 + ((idx * 3 + month) % 14)).padStart(2, '0');
       const monthStr = String(month).padStart(2, '0');
       const uniqueKey = `${student.nomor_id}_${targetYear}_${month}`;
+      const method = methods[(idx + month) % methods.length];
+      const refCode =
+        method === 'Transfer'
+          ? `TRF-BCA-${targetYear}${monthStr}-${String(1000 + idx).slice(-4)}`
+          : method === 'QRIS'
+            ? `QRIS-SGBA-${monthStr}${day}-${String(200 + idx).slice(-3)}`
+            : `KWITANSI-${monthStr}${day}-${String(300 + idx).slice(-3)}`;
 
       list.push({
         id: `pay-${uniqueKey}`,
@@ -564,11 +610,11 @@ export function createSeedPayments(targetYear: number = CURRENT_YEAR): TuitionPa
         tahun: targetYear,
         nominal: DEFAULT_MONTHLY_FEE,
         status: 'Lunas',
-        metode: methods[(idx + month) % methods.length],
+        metode: method,
         tanggal_bayar: `${targetYear}-${monthStr}-${day}`,
         waktu_bayar_wib: '10:15:00 WIB',
-        catatan: 'Iuran bulanan rutin SIBC Academy',
-        updated_by: 'Admin Utama SIBC',
+        catatan: `Lunas rutin SGBA · Ref: ${refCode}`,
+        updated_by: 'Admin Utama SGBA',
       });
     }
   });
@@ -579,11 +625,21 @@ export function createSeedPayments(targetYear: number = CURRENT_YEAR): TuitionPa
 export function createSeedAttendanceLogs(): AttendanceLog[] {
   const today = getTodayWibIsoDate();
   const sample = SEED_STUDENTS.filter((s) => s.status_aktif === 'Aktif').slice(1, 5);
-  const presets: { waktu: string; status: AttendanceLog['status']; pencatat: string }[] = [
-    { waktu: '15:24:12 WIB', status: 'Hadir Tepat Waktu', pencatat: 'Coach Hendra Wijaya' },
-    { waktu: '15:27:45 WIB', status: 'Hadir Tepat Waktu', pencatat: 'Coach Hendra Wijaya' },
-    { waktu: '15:41:08 WIB', status: 'Terlambat', pencatat: 'Coach Raka Pratama' },
-    { waktu: '15:15:00 WIB', status: 'Izin', pencatat: 'Administrator' },
+  const presets: {
+    waktu: string;
+    status: AttendanceLog['status'];
+    pencatat: string;
+    alasan?: string;
+  }[] = [
+    { waktu: '15:24:12 WIB', status: 'Hadir Tepat Waktu', pencatat: 'Sumiati' },
+    { waktu: '15:27:45 WIB', status: 'Hadir Tepat Waktu', pencatat: 'Maxma' },
+    { waktu: '15:41:08 WIB', status: 'Terlambat', pencatat: 'Ari' },
+    {
+      waktu: '15:15:00 WIB',
+      status: 'Izin',
+      pencatat: 'Portal Absensi Izin',
+      alasan: 'Kegiatan Sekolah',
+    },
   ];
 
   return sample.map((s, idx) => ({
@@ -595,7 +651,96 @@ export function createSeedAttendanceLogs(): AttendanceLog[] {
     kelompok: s.kelompok,
     status: presets[idx].status,
     pencatat: presets[idx].pencatat,
+    alasan_izin: presets[idx].alasan,
     created_at: new Date().toISOString(),
   }));
 }
+
+/**
+ * Generates 100% attendance dummy logs for ALL 16 SGBA coaches across
+ * November (month 11) and December (month 12) of the current year.
+ */
+export function createSeedCoachAttendanceLogs(
+  targetYear: number = CURRENT_YEAR
+): CoachAttendanceLog[] {
+  const logs: CoachAttendanceLog[] = [];
+  const kuPool = [
+    'SIBA U16 PA',
+    'SIBA U14 PA',
+    'SIBA U14 PI',
+    'SIBA U12 PA',
+    'SIBA U12 PI',
+    'SIBA U10 PA',
+    'SIBA U10 PI',
+  ];
+
+  // 12 training sessions per month (3 sessions/week x 4 weeks) = 100% hadir
+  const sessionDaysByMonth: Record<number, number[]> = {
+    11: [2, 4, 7, 9, 11, 14, 16, 18, 21, 23, 25, 28],
+    12: [1, 3, 5, 8, 10, 12, 15, 17, 19, 22, 24, 26],
+  };
+
+  [11, 12].forEach((month) => {
+    const days = sessionDaysByMonth[month];
+    const mStr = String(month).padStart(2, '0');
+    SEED_COACH_PROFILES.forEach((coach, cIdx) => {
+      days.forEach((dayNum, dIdx) => {
+        const dStr = String(dayNum).padStart(2, '0');
+        const dateIso = `${targetYear}-${mStr}-${dStr}`;
+        logs.push({
+          id: `catt-${coach.id}-${dateIso}`,
+          coach_id: coach.id,
+          coach_name: coach.nama,
+          tanggal: dateIso,
+          waktu_wib: dIdx % 3 === 2 ? '07:20:00 WIB' : '15:20:00 WIB',
+          kelompok: kuPool[(cIdx + dIdx) % kuPool.length],
+          status: 'Hadir',
+          catatan: 'Hadir penuh sesuai jadwal latihan SGBA',
+          pencatat: 'Admin Utama SGBA',
+          created_at: `${dateIso}T08:20:00.000Z`,
+        });
+      });
+    });
+  });
+
+  return logs;
+}
+
+/**
+ * Generates 100% paid dummy payroll records for ALL 16 SGBA coaches across
+ * November (month 11) and December (month 12) of the current year.
+ */
+export function createSeedCoachPayroll(
+  targetYear: number = CURRENT_YEAR
+): CoachPayrollRecord[] {
+  const records: CoachPayrollRecord[] = [];
+  const sessionsPerMonth = 12; // 100% hadir (12/12 sesi)
+
+  [11, 12].forEach((month) => {
+    const mLabel = month === 11 ? 'NOV' : 'DES';
+    const payDate = month === 11 ? `${targetYear}-11-30` : `${targetYear}-12-28`;
+
+    SEED_COACH_PROFILES.forEach((coach, idx) => {
+      const uniqueKey = `${coach.id}_${targetYear}_${month}`;
+      records.push({
+        id: `cpay-${uniqueKey}`,
+        unique_key: uniqueKey,
+        coach_id: coach.id,
+        coach_name: coach.nama,
+        bulan: month,
+        tahun: targetYear,
+        jumlah_hadir: sessionsPerMonth,
+        fee_per_coming: coach.fee_per_coming,
+        total_gaji: sessionsPerMonth * coach.fee_per_coming,
+        status: 'Lunas',
+        tanggal_bayar: payDate,
+        referensi_transfer: `TRF-SGBA-${mLabel}-${String(idx + 1).padStart(3, '0')}`,
+        catatan: `Kehadiran 100% (${sessionsPerMonth}/${sessionsPerMonth} sesi) · Terbayar penuh`,
+      });
+    });
+  });
+
+  return records;
+}
+
 

@@ -1,28 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
-import { Download, ImageDown, Printer, X } from 'lucide-react';
+import { Download, FileDown, ImageDown, Loader2, X } from 'lucide-react';
 import type { Student } from '../types';
+import { getStudentInitials } from '../utils/calculations';
 import {
   downloadStudentBarcodeSvg,
   downloadStudentIdCardPng,
-  printStudentIdCard,
 } from '../utils/idCardExport';
+import { downloadSingleStudentCardPdf } from '../utils/pdfExport';
 import { AcademyLogo } from './AcademyLogo';
 import { StudentBarcode } from './StudentBarcode';
 
 interface StudentIdCardModalProps {
   student: Student | null;
+  photoUrl?: string;
   onClose: () => void;
   onNotify?: (text: string, type: 'success' | 'error') => void;
 }
 
 export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
   student,
+  photoUrl,
   onClose,
   onNotify,
 }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [exportingCard, setExportingCard] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   // Scope Ctrl+P / browser print to ONLY this ID card while the modal is open
   useEffect(() => {
@@ -48,7 +51,7 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
     if (exportingCard) return;
     setExportingCard(true);
     try {
-      const ok = await downloadStudentIdCardPng(student, cardRef.current);
+      const ok = await downloadStudentIdCardPng(student, cardRef.current, photoUrl);
       if (ok) {
         onNotify?.(`Kartu anggota ${student.nama} (PNG) berhasil diunduh.`, 'success');
       } else {
@@ -59,15 +62,20 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
     }
   };
 
-  const handlePrintCard = () => {
-    const result = printStudentIdCard(student, cardRef.current);
-    if (!result.ok) {
-      onNotify?.(
-        "Pop-up cetak diblokir oleh preview. Silakan klik tombol 'Unduh Kartu' atau buka aplikasi di tab baru.",
-        'error'
-      );
+  const handleDownloadCardPdf = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const filename = await downloadSingleStudentCardPdf(student, photoUrl);
+      onNotify?.(`Kartu anggota PDF ${student.nama} berhasil diunduh (${filename}).`, 'success');
+    } catch {
+      onNotify?.('Gagal membuat file PDF Kartu Siswa. Silakan coba Unduh Kartu PNG.', 'error');
+    } finally {
+      setExportingPdf(false);
     }
   };
+
+  const initials = getStudentInitials(student.nama);
 
   return (
     <div
@@ -84,7 +92,7 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
               Kartu Anggota & Barcode Siswa
             </h3>
             <p className="text-xs text-slate-500">
-              Siap pindai untuk absensi lapangan & akses raport
+              Siap pindai untuk absensi lapangan, izin, raport & iuran
             </p>
           </div>
           <button
@@ -128,7 +136,7 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
 
             {/* Card Body */}
             <div className="p-5 flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-2.5">
+              <div className="min-w-0 flex-1 space-y-2.5">
                 <div>
                   <p className="text-[11px] font-medium text-slate-400">Nama Atlet</p>
                   <p className="text-base font-bold text-[#142157] leading-snug break-words">
@@ -136,7 +144,7 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                   <div>
                     <p className="text-[10px] text-slate-400">Nomor ID</p>
                     <p className="font-mono font-semibold text-[#142157] tabular-nums">
@@ -157,19 +165,37 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
                       {student.tahun_kelahiran} · {student.umur} th
                     </p>
                   </div>
+                  <div className="col-span-2">
+                    <p className="text-[10px] text-slate-400">Posisi Pemain</p>
+                    <p className="font-semibold text-[#142157]">
+                      {student.posisi || 'Belum diatur'}
+                    </p>
+                  </div>
                 </div>
               </div>
 
+              {/* Student Photo (replaces square QR code) */}
               <div
-                data-card-qr="true"
-                className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white"
+                data-card-photo="true"
+                className="shrink-0 w-[86px] h-[108px] rounded-xl border-2 border-[#142157]/15 bg-slate-100 overflow-hidden shadow-xs flex items-center justify-center"
               >
-                <QRCodeSVG
-                  value={`SGBA:${student.nomor_id}|${student.nama}|${student.kelompok}`}
-                  size={74}
-                  level="M"
-                  fgColor="#142157"
-                />
+                {photoUrl ? (
+                  <img
+                    src={photoUrl}
+                    alt={student.nama}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-[#142157] to-[#C8232C] flex flex-col items-center justify-center text-white px-1 text-center">
+                    <span className="text-xl font-extrabold tracking-tight leading-none">
+                      {initials}
+                    </span>
+                    <span className="text-[8px] font-bold tracking-widest uppercase text-blue-100 mt-1.5">
+                      SGBA
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -205,11 +231,16 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={handlePrintCard}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22] transition-colors whitespace-nowrap"
+            onClick={handleDownloadCardPdf}
+            disabled={exportingPdf}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#C8232C] hover:bg-[#A31B22] disabled:opacity-60 transition-colors whitespace-nowrap"
           >
-            <Printer className="w-3.5 h-3.5" />
-            Cetak Kartu
+            {exportingPdf ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileDown className="w-3.5 h-3.5" />
+            )}
+            {exportingPdf ? 'Menyiapkan PDF...' : 'Cetak / Unduh PDF'}
           </button>
         </div>
       </div>

@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Download,
+  Loader2,
   LogIn,
   Plus,
   Printer,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { Personnel, StaffRole } from '../types';
 import { formatIndonesianDate } from '../utils/calculations';
+import { downloadPersonnelCardPdf } from '../utils/pdfExport';
 import { getCurrentYearWib, getTodayWibIsoDate } from '../utils/wibTime';
 import { AcademyLogo } from './AcademyLogo';
 import { StudentBarcode } from './StudentBarcode';
@@ -44,6 +46,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [cardTarget, setCardTarget] = useState<Personnel | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Personnel | null>(null);
+  const [exportingCardPdf, setExportingCardPdf] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   const generateNextBarcode = (targetRole: StaffRole): string => {
@@ -444,11 +447,27 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-xs font-semibold text-white"
+                disabled={exportingCardPdf}
+                onClick={async () => {
+                  if (!cardTarget || exportingCardPdf) return;
+                  setExportingCardPdf(true);
+                  try {
+                    const filename = await downloadPersonnelCardPdf(cardTarget);
+                    onNotify(`Berhasil mengunduh PDF Kartu Personil: ${filename}`, 'success');
+                  } catch {
+                    onNotify('Gagal membuat file PDF Kartu Personil.', 'error');
+                  } finally {
+                    setExportingCardPdf(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] disabled:opacity-60 text-xs font-semibold text-white"
               >
-                <Printer className="w-3.5 h-3.5" />
-                Cetak Kartu
+                {exportingCardPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {exportingCardPdf ? 'Menyiapkan PDF...' : 'Cetak / Unduh PDF'}
               </button>
             </div>
           </div>

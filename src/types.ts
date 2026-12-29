@@ -10,7 +10,12 @@ export type NavPage =
   | 'overview'
   | 'coach-input'
   | 'ku-evaluation'
+  | 'roster'
   | 'barcode-attendance'
+  | 'absensi-izin'
+  | 'coach-attendance'
+  | 'coach-payroll'
+  | 'financial-report'
   | 'database'
   | 'tuition'
   | 'archive'
@@ -59,6 +64,21 @@ export const AGE_GROUPS: AgeGroup[] = [
   'SIBA U16 PI',
 ];
 
+export type PlayerPosition =
+  | 'Point Guard (1)'
+  | 'Shooting Guard (2)'
+  | 'Small Forward (3)'
+  | 'Power Forward (4)'
+  | 'Center (5)';
+
+export const PLAYER_POSITIONS: PlayerPosition[] = [
+  'Point Guard (1)',
+  'Shooting Guard (2)',
+  'Small Forward (3)',
+  'Power Forward (4)',
+  'Center (5)',
+];
+
 export type StudentStatus = 'Aktif' | 'Draft/Placeholder';
 
 export interface Student {
@@ -72,6 +92,10 @@ export interface Student {
   kelompok: AgeGroup | string;
   kelompok_awal: string;
   status_aktif: StudentStatus;
+  posisi?: PlayerPosition;
+  tinggi_cm?: number;
+  berat_kg?: number;
+  no_whatsapp?: string;
   catatan_data?: string;
 }
 
@@ -104,6 +128,24 @@ export type SkillParamKey =
   | 'ability_power'
   | 'mentality_attitude'
   | 'mentality_discipline';
+
+export const ALL_SKILL_PARAM_KEYS: SkillParamKey[] = [
+  'pass_technik',
+  'pass_power',
+  'pass_accuracy',
+  'dribble_speed',
+  'dribble_skills',
+  'shoot_basic',
+  'shoot_layup',
+  'shoot_under_basket',
+  'ability_agility',
+  'ability_speed',
+  'ability_jump',
+  'ability_acceleration',
+  'ability_power',
+  'mentality_attitude',
+  'mentality_discipline',
+];
 
 export interface EvaluationScores {
   pass_technik: number;
@@ -165,21 +207,34 @@ export interface StudentDocument {
 }
 
 export type MediaType = 'Foto' | 'Video';
-export type EventCategory = 'Latihan Rutin' | 'Sparring' | 'Turnamen' | 'Event';
-export type ParticipationEventCategory = 'Turnamen' | 'Sparring' | 'Event';
+export type EventCategory =
+  | 'Champion'
+  | 'Latihan Rutin'
+  | 'Sparring'
+  | 'Flyer Event';
+export type ParticipationEventCategory = 'Champion' | 'Sparring';
 
 export const EVENT_CATEGORIES: EventCategory[] = [
+  'Champion',
   'Latihan Rutin',
   'Sparring',
-  'Turnamen',
-  'Event',
+  'Flyer Event',
 ];
 
 export const PARTICIPATION_EVENT_CATEGORIES: ParticipationEventCategory[] = [
-  'Turnamen',
+  'Champion',
   'Sparring',
-  'Event',
 ];
+
+export function normalizeEventCategory(raw?: string | null): EventCategory {
+  const norm = String(raw || '').trim().toLowerCase();
+  if (norm === 'champion' || norm === 'turnamen' || norm === 'event') {
+    return 'Champion';
+  }
+  if (norm === 'sparring' || norm === 'sparing') return 'Sparring';
+  if (norm === 'flyer event' || norm === 'flyer') return 'Flyer Event';
+  return 'Latihan Rutin';
+}
 
 export type StudentPhotoMap = Record<string, string>;
 
@@ -215,6 +270,8 @@ export const DAYS_OF_WEEK: DayOfWeek[] = [
   'Minggu',
 ];
 
+export type ScheduleCycleMode = 'weekly' | 'once';
+
 export interface TrainingSchedule {
   id: string;
   hari: DayOfWeek;
@@ -224,6 +281,9 @@ export interface TrainingSchedule {
   jumlah_coach: number;
   lokasi?: string;
   coach_names?: string[];
+  schedule_mode?: ScheduleCycleMode; // 'weekly' (siklus 1 minggu) | 'once' (hanya sekali)
+  tanggal_khusus?: string; // YYYY-MM-DD when schedule_mode === 'once'
+  catatan_perubahan?: string;
 }
 
 export type PaymentMethod = 'Transfer' | 'QRIS' | 'Tunai';
@@ -265,6 +325,13 @@ export interface TuitionPayment {
   updated_by?: string;
 }
 
+export interface WaAutoConfig {
+  enabled: boolean;
+  dueDay: number; // Tanggal jatuh tempo per bulan (1-28)
+  delayDays: number; // Default 5 (otomatis H+5 setelah jatuh tempo)
+  lastSentMap: Record<string, string>; // key `${nomor_id}_${tahun}_${bulan}` -> ISO timestamp
+}
+
 export type AttendanceStatus = 'Hadir Tepat Waktu' | 'Terlambat' | 'Izin';
 
 export const ATTENDANCE_STATUSES: AttendanceStatus[] = [
@@ -283,6 +350,55 @@ export interface AttendanceLog {
   status: AttendanceStatus;
   pencatat: string;
   created_at: string;
+  alasan_izin?: string;
+  catatan_izin?: string;
+}
+
+// Coach Roster, Attendance & Payroll (Attachment 2 + Items #13 & #14)
+export interface CoachProfile {
+  id: string;
+  nama: string;
+  no_telepon: string;
+  fee_per_coming: number;
+  barcode_code: string;
+  photo_url?: string;
+}
+
+export type CoachAttendanceStatus = 'Hadir' | 'Izin' | 'Tidak Hadir';
+
+export const COACH_ATTENDANCE_STATUSES: CoachAttendanceStatus[] = [
+  'Hadir',
+  'Izin',
+  'Tidak Hadir',
+];
+
+export interface CoachAttendanceLog {
+  id: string;
+  coach_id: string;
+  coach_name: string;
+  tanggal: string; // YYYY-MM-DD
+  waktu_wib: string; // HH:mm:ss WIB
+  kelompok: string;
+  status: CoachAttendanceStatus;
+  catatan?: string;
+  pencatat: string;
+  created_at: string;
+}
+
+export interface CoachPayrollRecord {
+  id: string;
+  unique_key: string; // `${coach_id}_${tahun}_${bulan}`
+  coach_id: string;
+  coach_name: string;
+  bulan: number; // 1-12
+  tahun: number;
+  jumlah_hadir: number;
+  fee_per_coming: number;
+  total_gaji: number;
+  status: 'Lunas' | 'Belum Dibayar';
+  tanggal_bayar?: string;
+  referensi_transfer?: string;
+  catatan?: string;
 }
 
 export type GalleryTab = 'gallery' | 'events' | 'schedule';

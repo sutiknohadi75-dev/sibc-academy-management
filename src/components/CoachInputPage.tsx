@@ -2,10 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Eye,
   FileSpreadsheet,
   Minus,
   Plus,
+  RotateCcw,
   Save,
   ScanBarcode,
 } from 'lucide-react';
@@ -17,7 +21,7 @@ import type {
   SkillParamKey,
   Student,
 } from '../types';
-import { ACADEMIC_YEARS, AGE_GROUPS, QUARTERS } from '../types';
+import { ACADEMIC_YEARS, AGE_GROUPS, ALL_SKILL_PARAM_KEYS, QUARTERS } from '../types';
 import {
   calculateBMI,
   DEFAULT_ACADEMIC_YEAR,
@@ -40,6 +44,8 @@ interface CoachInputPageProps {
   students: Student[];
   evaluations: Evaluation[];
   coachName: string;
+  visibleReportParams: SkillParamKey[];
+  onChangeVisibleReportParams: (params: SkillParamKey[]) => void;
   onCoachNameChange: (name: string) => void;
   onSaveEvaluation: (evaluation: Evaluation) => void;
   onNavigate: (intent: NavigationIntent) => void;
@@ -52,6 +58,8 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
   students,
   evaluations,
   coachName,
+  visibleReportParams,
+  onChangeVisibleReportParams,
   onCoachNameChange,
   onSaveEvaluation,
   onNavigate,
@@ -59,6 +67,7 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
   initialStudentId,
   initialQuarter,
 }) => {
+  const [paramSelectorOpen, setParamSelectorOpen] = useState(false);
   const [tahunAjaran, setTahunAjaran] = useState(DEFAULT_ACADEMIC_YEAR);
   const [quarter, setQuarter] = useState<Quarter>(initialQuarter || DEFAULT_QUARTER);
   const [selectedKu, setSelectedKu] = useState<string>('SIBA U14 PA');
@@ -204,6 +213,34 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
     setScores((prev) => ({ ...prev, [key]: clamped }));
   };
 
+  const toggleReportParam = (key: SkillParamKey) => {
+    const exists = visibleReportParams.includes(key);
+    if (exists) {
+      if (visibleReportParams.length <= 1) {
+        onNotify('Minimal 1 parameter keterampilan harus dipilih untuk ditampilkan di raport.', 'error');
+        return;
+      }
+      onChangeVisibleReportParams(visibleReportParams.filter((k) => k !== key));
+    } else {
+      onChangeVisibleReportParams([...visibleReportParams, key]);
+    }
+  };
+
+  const toggleCategoryParams = (keys: SkillParamKey[]) => {
+    const allSelected = keys.every((k) => visibleReportParams.includes(k));
+    if (allSelected) {
+      const remaining = visibleReportParams.filter((k) => !keys.includes(k));
+      if (remaining.length === 0) {
+        onNotify('Minimal 1 parameter keterampilan harus aktif.', 'error');
+        return;
+      }
+      onChangeVisibleReportParams(remaining);
+    } else {
+      const merged = Array.from(new Set([...visibleReportParams, ...keys]));
+      onChangeVisibleReportParams(merged);
+    }
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudent) return;
@@ -339,6 +376,110 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
             </p>
           )}
         </div>
+      </div>
+
+      {/* Navigasi Pilihan Parameter Keterampilan untuk Tampil & Cetak Raport */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setParamSelectorOpen((prev) => !prev)}
+          className="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-50/80 transition-colors"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-[#142157] text-white flex items-center justify-center shrink-0">
+              <Eye className="w-4 h-4 text-[#FCA5A5]" />
+            </span>
+            <div>
+              <p className="text-xs sm:text-sm font-bold text-[#142157]">
+                Navigasi Pilihan Parameter Keterampilan (Tampil & Cetak Raport)
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Pilih sub-parameter yang ingin ditampilkan dan dicetak pada lembar Raport A4 (
+                <strong className="text-[#C8232C]">{visibleReportParams.length}</strong> /{' '}
+                {ALL_SKILL_PARAM_KEYS.length} aktif)
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#F5F7FC] text-[#142157] border border-slate-200">
+              {paramSelectorOpen ? 'Tutup Pengaturan' : 'Atur Parameter Cetak'}
+            </span>
+            {paramSelectorOpen ? (
+              <ChevronUp className="w-4 h-4 text-slate-500" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-500" />
+            )}
+          </div>
+        </button>
+
+        {paramSelectorOpen && (
+          <div className="px-5 pb-5 pt-3 border-t border-slate-100 space-y-4 bg-[#F5F7FC]/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {SKILL_CATEGORIES.map((cat) => {
+                  const catKeys = cat.params.map((p) => p.key);
+                  const allOn = catKeys.every((k) => visibleReportParams.includes(k));
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => toggleCategoryParams(catKeys)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                        allOn
+                          ? 'bg-[#142157] text-white border-[#142157]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-[#C8232C]'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => onChangeVisibleReportParams([...ALL_SKILL_PARAM_KEYS])}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C8232C] hover:underline"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Pilih Semua (15)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {SKILL_CATEGORIES.map((cat) => (
+                <div
+                  key={`pick-${cat.id}`}
+                  className="bg-white rounded-xl p-3 border border-slate-200/90 space-y-2"
+                >
+                  <p className="text-[11px] font-extrabold text-[#142157] tracking-wider border-b border-slate-100 pb-1">
+                    {cat.label}
+                  </p>
+                  <div className="space-y-1.5">
+                    {cat.params.map((param) => {
+                      const checked = visibleReportParams.includes(param.key);
+                      return (
+                        <label
+                          key={param.key}
+                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleReportParam(param.key)}
+                            className="rounded border-slate-300 text-[#C8232C] focus:ring-[#C8232C]"
+                          />
+                          <span className={checked ? 'font-semibold text-slate-900' : 'text-slate-400'}>
+                            {param.shortLabel}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main 2-Pane Courtside Layout */}
@@ -588,13 +729,16 @@ export const CoachInputPage: React.FC<CoachInputPageProps> = ({
 
               {/* 15 Sub-Parameter Sliders */}
               <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm space-y-6">
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900">
-                    Penilaian 15 Sub-Parameter Keterampilan (Skor 0–10)
-                  </h4>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    0–2 Beginner · 3–4 Basic · 5–6 Intermediate · 7–8 Advance · 9–10 Expert
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">
+                      Input Raport — 15 Sub-Parameter Keterampilan (Skor 0–10)
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      0–2 Beginner · 3–4 Basic · 5–6 Intermediate · 7–8 Advance · 9–10 Expert ·
+                      Data TB/BB otomatis tersinkron ke Database Siswa
+                    </p>
+                  </div>
                 </div>
 
                 {SKILL_CATEGORIES.map((category) => (

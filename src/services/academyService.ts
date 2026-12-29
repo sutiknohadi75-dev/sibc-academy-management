@@ -1,22 +1,35 @@
 import type {
   AttendanceLog,
   AuthSession,
+  CoachAttendanceLog,
+  CoachPayrollRecord,
+  CoachProfile,
   Evaluation,
   MediaItem,
   Personnel,
+  SkillParamKey,
   Student,
   StudentDocument,
   StudentPhotoMap,
   TrainingSchedule,
   TuitionPayment,
+  WaAutoConfig,
+} from '../types';
+import {
+  ALL_SKILL_PARAM_KEYS,
+  normalizeEventCategory,
+  PLAYER_POSITIONS,
 } from '../types';
 import {
   createActiveYearEvaluations,
   createPreviousYearEvaluations,
   createSeedAttendanceLogs,
+  createSeedCoachAttendanceLogs,
+  createSeedCoachPayroll,
   createSeedDocuments,
   createSeedEvaluations,
   createSeedPayments,
+  SEED_COACH_PROFILES,
   SEED_MEDIA,
   SEED_PERSONNEL,
   SEED_SCHEDULES,
@@ -43,6 +56,11 @@ const STORAGE_KEYS = {
   payments: 'sibc_payments',
   attendanceLogs: 'sibc_attendance_logs',
   coachName: 'sibc_coach_name_v1',
+  coachProfiles: 'sgba_coach_profiles_v1',
+  coachAttendanceLogs: 'sgba_coach_attendance_logs_v1',
+  coachPayroll: 'sgba_coach_payroll_v1',
+  visibleReportParams: 'sgba_visible_report_params_v1',
+  waAutoConfig: 'sgba_wa_auto_config_v1',
 } as const;
 
 const SESSION_KEYS = {
@@ -89,18 +107,7 @@ interface SupabaseMediaRow {
 
 function mapSupabaseMediaRow(row: SupabaseMediaRow): MediaItem {
   const tipe: MediaItem['tipe'] = row.tipe === 'Video' ? 'Video' : 'Foto';
-  const kategoriRaw = row.kategori_event || 'Latihan Rutin';
-  const validCategories: MediaItem['kategori_event'][] = [
-    'Latihan Rutin',
-    'Sparring',
-    'Turnamen',
-    'Event',
-  ];
-  const kategori_event = validCategories.includes(
-    kategoriRaw as MediaItem['kategori_event']
-  )
-    ? (kategoriRaw as MediaItem['kategori_event'])
-    : 'Latihan Rutin';
+  const kategori_event = normalizeEventCategory(row.kategori_event);
   const url = row.url || '';
   const tanggalFallback = row.created_at
     ? getTodayWibIsoDate(new Date(row.created_at))
@@ -160,22 +167,74 @@ function writeStorage<T>(key: string, value: T): void {
 
 function hydrateSchedules(stored: TrainingSchedule[]): TrainingSchedule[] {
   const seedById = new Map(SEED_SCHEDULES.map((s) => [s.id, s]));
+  const legacyCoachPattern = /Coach (Hendra|Nadia|Raka|Bagus|Dimas Santoso)/i;
   return stored.map((s) => {
-    if (s.coach_names && s.coach_names.length > 0) return s;
     const match = seedById.get(s.id);
-    if (match?.coach_names) {
-      return { ...s, coach_names: match.coach_names };
-    }
-    return { ...s, coach_names: ['Coach Hendra Wijaya'] };
+    const hasLegacyNames =
+      !s.coach_names ||
+      s.coach_names.length === 0 ||
+      s.coach_names.some((n) => legacyCoachPattern.test(n));
+    return {
+      ...s,
+      schedule_mode: s.schedule_mode || 'weekly',
+      coach_names: hasLegacyNames
+        ? match?.coach_names || ['Sumiati']
+        : s.coach_names,
+    };
   });
 }
 
-function hydrateStudentsAges(stored: Student[]): Student[] {
-  return stored.map((s) =>
-    typeof s.tahun_kelahiran === 'number' && s.tahun_kelahiran > 1990
-      ? { ...s, umur: computeAge(s.tahun_kelahiran, CURRENT_YEAR) }
-      : s
+function hydrateStudentsData(
+  stored: Student[],
+  evaluations: Evaluation[]
+): Student[] {
+  // Latest evaluation per student for default tinggi_cm / berat_kg sync
+  const latestEvalByStudent = new Map<string, Evaluation>();
+  evaluations.forEach((ev) => {
+    const prev = latestEvalByStudent.get(ev.nomor_id);
+    if (!prev || ev.updated_at > prev.updated_at) {
+      latestEvalByStudent.set(ev.nomor_id, ev);
+    }
+  });
+
+  return stored.map((s, idx) => {
+    const latestEv = latestEvalByStudent.get(s.nomor_id);
+    const umur =
+      typeof s.tahun_kelahiran === 'number' && s.tahun_kelahiran > 1990
+        ? computeAge(s.tahun_kelahiran, CURRENT_YEAR)
+        : s.umur;
+    const tinggi_cm =
+      s.tinggi_cm !== undefined
+        ? s.tinggi_cm
+        : latestEv?.tinggi_cm && latestEv.tinggi_cm > 0
+          ? latestEv.tinggi_cm
+          : undefined;
+    const berat_kg =
+      s.berat_kg !== undefined
+        ? s.berat_kg
+        : latestEv?.berat_kg && latestEv.berat_kg > 0
+          ? latestEv.berat_kg
+          : undefined;
+    const posisi = s.posisi || PLAYER_POSITIONS[idx % PLAYER_POSITIONS.length];
+    return {
+      ...s,
+      umur,
+      posisi,
+      tinggi_cm,
+      berat_kg,
+    };
+  });
+}
+
+function hydratePersonnel(stored: Personnel[]): Personnel[] {
+  const existingCodes = new Set(stored.map((p) => p.barcode_code.toUpperCase()));
+  const missing = SEED_PERSONNEL.filter(
+    (p) => !existingCodes.has(p.barcode_code.toUpperCase())
   );
+  if (missing.length === 0) return stored;
+  const merged = [...stored, ...missing];
+  writeStorage(STORAGE_KEYS.personnel, merged);
+  return merged;
 }
 
 function hydrateEvaluations(stored: Evaluation[]): Evaluation[] {
@@ -226,26 +285,30 @@ function hydratePayments(stored: TuitionPayment[]): TuitionPayment[] {
 }
 
 function hydrateEventMedia(stored: MediaItem[]): MediaItem[] {
-  const hasTurnamen = stored.some((m) => m.kategori_event === 'Turnamen');
-  if (hasTurnamen) return stored;
-  const existingIds = new Set(stored.map((m) => m.id));
-  const missingTournaments = SEED_MEDIA.filter(
-    (m) => m.kategori_event === 'Turnamen' && !existingIds.has(m.id)
+  // Normalize legacy 'Turnamen' / 'Event' categories into unified 'Champion'
+  const normalized = stored.map((m) => ({
+    ...m,
+    kategori_event: normalizeEventCategory(m.kategori_event),
+  }));
+  const hasChampion = normalized.some((m) => m.kategori_event === 'Champion');
+  if (hasChampion) return normalized;
+  const existingIds = new Set(normalized.map((m) => m.id));
+  const missingChampion = SEED_MEDIA.filter(
+    (m) => m.kategori_event === 'Champion' && !existingIds.has(m.id)
   );
-  if (missingTournaments.length === 0) return stored;
-  const merged = [...missingTournaments, ...stored];
+  if (missingChampion.length === 0) return normalized;
+  const merged = [...missingChampion, ...normalized];
   writeStorage(STORAGE_KEYS.media, merged);
   return merged;
 }
 
-/**
- * Supabase-ready service layer.
- * In prototype mode (default), all operations persist to localStorage:
- * - student photos in `sibc_student_photos_v1`
- * - payments in `sibc_payments`
- * - daily barcode attendance logs in `sibc_attendance_logs`
- * When VITE_DATA_PROVIDER=supabase is enabled, media_gallery syncs via REST + Supabase Realtime WebSocket.
- */
+export const DEFAULT_WA_AUTO_CONFIG: WaAutoConfig = {
+  enabled: true,
+  dueDay: 10,
+  delayDays: 5,
+  lastSentMap: {},
+};
+
 export const academyService = {
   loadAll() {
     const rawStudents = readStorage<Student[]>(
@@ -260,32 +323,55 @@ export const academyService = {
       STORAGE_KEYS.evaluations,
       createSeedEvaluations
     );
+    const hydratedEvaluations = hydrateEvaluations(rawEvaluations);
     const rawPayments = readStorage<TuitionPayment[]>(
       STORAGE_KEYS.payments,
       createSeedPayments
     );
     const rawMedia = readStorage<MediaItem[]>(STORAGE_KEYS.media, () => SEED_MEDIA);
+    const rawPersonnel = readStorage<Personnel[]>(
+      STORAGE_KEYS.personnel,
+      () => SEED_PERSONNEL
+    );
+
     return {
-      students: hydrateStudentsAges(rawStudents),
+      students: hydrateStudentsData(rawStudents, hydratedEvaluations),
       studentPhotos: readStorage<StudentPhotoMap>(
         STORAGE_KEYS.studentPhotos,
         () => ({})
       ),
-      evaluations: hydrateEvaluations(rawEvaluations),
+      evaluations: hydratedEvaluations,
       documents: readStorage<StudentDocument[]>(
         STORAGE_KEYS.documents,
         createSeedDocuments
       ),
       media: hydrateEventMedia(rawMedia),
       schedules: hydrateSchedules(rawSchedules),
-      personnel: readStorage<Personnel[]>(
-        STORAGE_KEYS.personnel,
-        () => SEED_PERSONNEL
-      ),
+      personnel: hydratePersonnel(rawPersonnel),
       payments: hydratePayments(rawPayments),
       attendanceLogs: readStorage<AttendanceLog[]>(
         STORAGE_KEYS.attendanceLogs,
         createSeedAttendanceLogs
+      ),
+      coachProfiles: readStorage<CoachProfile[]>(
+        STORAGE_KEYS.coachProfiles,
+        () => SEED_COACH_PROFILES
+      ),
+      coachAttendanceLogs: readStorage<CoachAttendanceLog[]>(
+        STORAGE_KEYS.coachAttendanceLogs,
+        () => createSeedCoachAttendanceLogs(CURRENT_YEAR)
+      ),
+      coachPayroll: readStorage<CoachPayrollRecord[]>(
+        STORAGE_KEYS.coachPayroll,
+        () => createSeedCoachPayroll(CURRENT_YEAR)
+      ),
+      visibleReportParams: readStorage<SkillParamKey[]>(
+        STORAGE_KEYS.visibleReportParams,
+        () => [...ALL_SKILL_PARAM_KEYS]
+      ),
+      waAutoConfig: readStorage<WaAutoConfig>(
+        STORAGE_KEYS.waAutoConfig,
+        () => DEFAULT_WA_AUTO_CONFIG
       ),
     };
   },
@@ -362,11 +448,31 @@ export const academyService = {
     writeStorage(STORAGE_KEYS.attendanceLogs, logs);
   },
 
+  saveCoachProfiles(coaches: CoachProfile[]) {
+    writeStorage(STORAGE_KEYS.coachProfiles, coaches);
+  },
+
+  saveCoachAttendanceLogs(logs: CoachAttendanceLog[]) {
+    writeStorage(STORAGE_KEYS.coachAttendanceLogs, logs);
+  },
+
+  saveCoachPayroll(records: CoachPayrollRecord[]) {
+    writeStorage(STORAGE_KEYS.coachPayroll, records);
+  },
+
+  saveVisibleReportParams(params: SkillParamKey[]) {
+    writeStorage(STORAGE_KEYS.visibleReportParams, params);
+  },
+
+  saveWaAutoConfig(config: WaAutoConfig) {
+    writeStorage(STORAGE_KEYS.waAutoConfig, config);
+  },
+
   getCoachName(): string {
     try {
-      return window.localStorage.getItem(STORAGE_KEYS.coachName) || 'Coach Hendra Wijaya';
+      return window.localStorage.getItem(STORAGE_KEYS.coachName) || 'Sumiati';
     } catch {
-      return 'Coach Hendra Wijaya';
+      return 'Sumiati';
     }
   },
 
