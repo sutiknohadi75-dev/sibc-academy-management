@@ -551,7 +551,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       </section>
 
       {/* Hero Banner: Visible to all users; action buttons shown only for Admin / Coach */}
-      <section className="relative rounded-2xl overflow-hidden bg-[#142157] min-h-[240px] sm:min-h-[280px] flex items-end shadow-sm">
+      <section className="relative rounded-2xl overflow-hidden bg-[#142157] min-h-[280px] sm:min-h-[320px] flex flex-col justify-between shadow-sm">
         <img
           src={HERO_BANNER_IMAGE}
           alt="Foto bersama atlet dan pelatih SGBA — Semen Gresik Basketball Academy"
@@ -559,7 +559,30 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           className="absolute inset-0 w-full h-full object-cover object-[center_48%]"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#142157]/90 via-[#142157]/55 to-[#142157]/15" />
-        <div className="relative z-10 p-6 sm:p-8 max-w-3xl space-y-3">
+
+        {/* Top Corner 360-Degree Rotating Logos: PERBASI Transparent (Left) & Gresik Portland Cement (Right) */}
+        <div className="relative z-10 w-full flex items-start justify-between px-5 pt-4 sm:px-8 sm:pt-5">
+          <div className="sibc-logo-spin-stage">
+            <div className="sibc-logo-spin-360 w-11 h-14 sm:w-14 sm:h-16 flex items-center justify-center">
+              <img
+                src="/assets/aistudio/perbasi-logo-transparent.png"
+                alt="Logo PERBASI Kabupaten Tuban"
+                className="w-full h-full object-contain drop-shadow-[0_3px_10px_rgba(0,0,0,0.75)]"
+              />
+            </div>
+          </div>
+          <div className="sibc-logo-spin-stage">
+            <div className="sibc-logo-spin-360 w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-black shadow-lg ring-1 ring-white/35 overflow-hidden flex items-center justify-center">
+              <img
+                src="/assets/aistudio/WhatsApp_Image_2026-12-29_at_21.20.35_7df5a2ba.jpeg"
+                alt="Logo Gresik Portland Cement Indonesia"
+                className="w-full h-full object-cover scale-[1.04] rounded-full"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 px-6 pb-6 pt-4 sm:px-8 sm:pb-8 max-w-3xl space-y-3">
           <p className="text-xs font-bold tracking-widest text-[#FCA5A5]">
             WELCOME TO SGBA · SEMEN GRESIK BASKETBALL ACADEMY
           </p>

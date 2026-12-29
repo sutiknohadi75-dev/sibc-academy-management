@@ -146,45 +146,71 @@ export function App() {
   useEffect(() => academyService.setAuthSession(authSession), [authSession]);
   useEffect(() => academyService.setCoachName(coachName), [coachName]);
 
-  // Sync all 13 tables from Supabase on load + Unified Realtime WebSocket & periodic sync when VITE_DATA_PROVIDER=supabase
+  // Sync all 13 tables from Supabase on load, auto-upload existing website data if Supabase tables are still empty,
+  // and keep every table updated automatically via Unified Realtime WebSocket & periodic sync.
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let cancelled = false;
 
     academyService
       .fetchAllRemote()
-      .then((snap) => {
+      .then(async (snap) => {
         if (cancelled || !snap) return;
-        if (snap.students && snap.students.length > 0) setStudents(snap.students);
-        if (snap.studentPhotos && Object.keys(snap.studentPhotos).length > 0) {
+
+        // First-time connection: automatically save existing website data into any empty Supabase tables
+        if (!snap.initialSyncCompleted) {
+          await academyService.syncExistingDataToSupabase(initial, snap);
+        }
+
+        if (cancelled) return;
+        const authoritative = Boolean(snap.initialSyncCompleted);
+
+        if (snap.students && (authoritative || snap.students.length > 0)) {
+          setStudents(snap.students);
+        }
+        if (
+          snap.studentPhotos &&
+          (authoritative || Object.keys(snap.studentPhotos).length > 0)
+        ) {
           setStudentPhotos(snap.studentPhotos);
         }
-        if (snap.evaluations && snap.evaluations.length > 0) {
+        if (snap.evaluations && (authoritative || snap.evaluations.length > 0)) {
           setEvaluations(snap.evaluations);
         }
-        if (snap.documents && snap.documents.length > 0) {
+        if (snap.documents && (authoritative || snap.documents.length > 0)) {
           setDocuments(snap.documents);
         }
-        if (snap.media) setMedia(snap.media);
-        if (snap.schedules && snap.schedules.length > 0) {
+        if (snap.media && (authoritative || snap.media.length > 0)) {
+          setMedia(snap.media);
+        }
+        if (snap.schedules && (authoritative || snap.schedules.length > 0)) {
           setSchedules(snap.schedules);
         }
-        if (snap.personnel && snap.personnel.length > 0) {
+        if (snap.personnel && (authoritative || snap.personnel.length > 0)) {
           setPersonnel(snap.personnel);
         }
-        if (snap.payments && snap.payments.length > 0) {
+        if (snap.payments && (authoritative || snap.payments.length > 0)) {
           setPayments(snap.payments);
         }
-        if (snap.attendanceLogs && snap.attendanceLogs.length > 0) {
+        if (
+          snap.attendanceLogs &&
+          (authoritative || snap.attendanceLogs.length > 0)
+        ) {
           setAttendanceLogs(snap.attendanceLogs);
         }
-        if (snap.coachProfiles && snap.coachProfiles.length > 0) {
+        if (
+          snap.coachProfiles &&
+          (authoritative || snap.coachProfiles.length > 0)
+        ) {
           setCoachProfiles(snap.coachProfiles);
         }
-        if (snap.coachAttendanceLogs && snap.coachAttendanceLogs.length > 0) {
+        if (
+          snap.coachAttendanceLogs &&
+          (authoritative || snap.coachAttendanceLogs.length > 0)
+        ) {
           setCoachAttendanceLogs(snap.coachAttendanceLogs);
         }
-        if (snap.coachPayroll && snap.coachPayroll.length > 0) {
+        if (snap.coachPayroll && (authoritative || snap.coachPayroll.length > 0)) {
           setCoachPayroll(snap.coachPayroll);
         }
         if (snap.visibleReportParams) {
@@ -379,10 +405,18 @@ export function App() {
     setStudents((prev) => {
       const map = new Map<string, Student>();
       prev.forEach((s) => map.set(s.nomor_id, s));
-      imported.forEach((s) => map.set(s.nomor_id, s));
+      const normalizedToSync: Student[] = [];
+      imported.forEach((s) => {
+        const existing = map.get(s.nomor_id);
+        const merged = existing ? { ...s, id: existing.id } : s;
+        map.set(s.nomor_id, merged);
+        normalizedToSync.push(merged);
+      });
+      if (normalizedToSync.length > 0) {
+        void academyService.upsertStudents(normalizedToSync);
+      }
       return Array.from(map.values());
     });
-    void academyService.upsertStudents(imported);
   }, []);
 
   const handleSyncAutoKu = useCallback(() => {
