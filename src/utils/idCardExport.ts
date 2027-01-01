@@ -1,6 +1,11 @@
 import { SGBA_LOGO_PATH } from '../components/AcademyLogo';
 import type { Student } from '../types';
-import { getStudentInitials } from './calculations';
+import {
+  formatBirthDateDisplay,
+  formatDynamicAge,
+  getEffectiveKuInfo,
+  getStudentInitials,
+} from './calculations';
 
 function escapeHtml(value: string | number): string {
   return String(value)
@@ -58,10 +63,28 @@ function buildStudentIdCardPrintHtml(
   const safeName = escapeHtml(student.nama);
   const safeId = escapeHtml(student.nomor_id);
   const safeJersey = escapeHtml(student.nomor_punggung);
-  const safeKu = escapeHtml(student.kelompok);
+  const kuInfo = getEffectiveKuInfo(student);
+  const safeKu = escapeHtml(
+    `${student.kelompok}${kuInfo.effectiveKu !== '-' ? ` · ${kuInfo.effectiveKu}` : ''}`
+  );
   const safeGender = escapeHtml(student.gender);
-  const safePosition = escapeHtml(student.posisi || 'Belum diatur');
-  const safeBirthAge = `${escapeHtml(student.tahun_kelahiran)} · ${escapeHtml(student.umur)} th`;
+  const safeKelas = escapeHtml(student.kelas || '-');
+  const safeJerseyInfo = escapeHtml(
+    [
+      student.nama_jersey || '',
+      student.size_jersey ? `Size ${student.size_jersey}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ') || student.posisi || 'Belum diatur'
+  );
+  const birthDisplay = student.tanggal_lahir
+    ? formatBirthDateDisplay(student.tanggal_lahir)
+    : student.tahun_kelahiran > 1920
+      ? `Th. ${student.tahun_kelahiran}`
+      : 'Belum diatur';
+  const safeBirthAge = `${escapeHtml(birthDisplay)} · ${escapeHtml(
+    formatDynamicAge(student.tanggal_lahir, new Date(), '-', student.tahun_kelahiran)
+  )}`;
   const safeLogoUrl = escapeHtml(assets.logoUrl);
   const safeInitials = escapeHtml(getStudentInitials(student.nama));
 
@@ -334,7 +357,7 @@ function buildStudentIdCardPrintHtml(
         <div class="athlete-name">${safeName}</div>
         <div class="meta-grid">
           <div>
-            <div class="label">Nomor ID</div>
+            <div class="label">No Induk</div>
             <div class="meta-value mono">${safeId}</div>
           </div>
           <div>
@@ -342,16 +365,16 @@ function buildStudentIdCardPrintHtml(
             <div class="meta-value ku">${safeKu}</div>
           </div>
           <div>
-            <div class="label">Kategori</div>
-            <div class="meta-value">${safeGender}</div>
+            <div class="label">Kelas / L/P</div>
+            <div class="meta-value">${safeKelas} · ${safeGender}</div>
           </div>
           <div>
             <div class="label">Lahir / Usia</div>
             <div class="meta-value">${safeBirthAge}</div>
           </div>
           <div class="meta-full">
-            <div class="label">Posisi Pemain</div>
-            <div class="meta-value pos">${safePosition}</div>
+            <div class="label">Nama & Size Jersey</div>
+            <div class="meta-value pos">${safeJerseyInfo}</div>
           </div>
         </div>
       </div>
@@ -735,21 +758,49 @@ export async function downloadStudentIdCardPng(
     ctx.fillText(val, x, y + 28);
   };
 
-  drawMeta(leftX, gridStartY, 'Nomor ID', student.nomor_id, '#142157', true);
-  drawMeta(col2X, gridStartY, 'Kelompok Umur', student.kelompok, '#C8232C');
-  drawMeta(leftX, gridStartY + 62, 'Kategori', student.gender, '#334155');
+  const pngKuInfo = getEffectiveKuInfo(student);
+  drawMeta(leftX, gridStartY, 'No Induk', student.nomor_id, '#142157', true);
+  drawMeta(
+    col2X,
+    gridStartY,
+    'Kelompok Umur',
+    `${student.kelompok}${pngKuInfo.effectiveKu !== '-' ? ` · ${pngKuInfo.effectiveKu}` : ''}`,
+    '#C8232C'
+  );
+  drawMeta(
+    leftX,
+    gridStartY + 62,
+    'Kelas / L/P',
+    `${student.kelas || '-'} · ${student.gender}`,
+    '#334155'
+  );
+  const pngBirthDisplay = student.tanggal_lahir
+    ? formatBirthDateDisplay(student.tanggal_lahir)
+    : student.tahun_kelahiran > 1920
+      ? `Th. ${student.tahun_kelahiran}`
+      : 'Belum diatur';
   drawMeta(
     col2X,
     gridStartY + 62,
     'Lahir / Usia',
-    `${student.tahun_kelahiran} · ${student.umur} th`,
+    `${pngBirthDisplay} · ${formatDynamicAge(
+      student.tanggal_lahir,
+      new Date(),
+      '-',
+      student.tahun_kelahiran
+    )}`,
     '#334155'
   );
   drawMeta(
     leftX,
     gridStartY + 124,
-    'Posisi Pemain',
-    student.posisi || 'Belum diatur',
+    'Nama & Size Jersey',
+    [
+      student.nama_jersey || '',
+      student.size_jersey ? `Size ${student.size_jersey}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ') || student.posisi || 'Belum diatur',
     '#142157'
   );
 

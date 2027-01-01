@@ -14,7 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import type { Personnel, StaffRole } from '../types';
-import { formatIndonesianDate } from '../utils/calculations';
+import {
+  formatDynamicAge,
+  formatIndonesianDate,
+  normalizeBirthDateIso,
+} from '../utils/calculations';
 import { downloadPersonnelCardPdf } from '../utils/pdfExport';
 import { getCurrentYearWib, getTodayWibIsoDate } from '../utils/wibTime';
 import { AcademyLogo } from './AcademyLogo';
@@ -24,6 +28,7 @@ interface PersonnelPageProps {
   personnel: Personnel[];
   activePersonnelId: string | null;
   onAddPersonnel: (person: Personnel) => void;
+  onUpdatePersonnel?: (person: Personnel) => void;
   onDeletePersonnel: (id: string) => void;
   onLoginAsPersonnel: (person: Personnel) => void;
   onNotify: (text: string, type: 'success' | 'error') => void;
@@ -33,12 +38,15 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
   personnel,
   activePersonnelId,
   onAddPersonnel,
+  onUpdatePersonnel,
   onDeletePersonnel,
   onLoginAsPersonnel,
   onNotify,
 }) => {
   const [nama, setNama] = useState('');
   const [role, setRole] = useState<StaffRole>('Coach');
+  const [tanggalLahir, setTanggalLahir] = useState('');
+  const [noTelepon, setNoTelepon] = useState('');
   const [formError, setFormError] = useState('');
 
   const [search, setSearch] = useState('');
@@ -78,6 +86,8 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
       role,
       barcode_code: barcodeCode,
       created_at: getTodayWibIsoDate(),
+      tanggal_lahir: normalizeBirthDateIso(tanggalLahir),
+      no_telepon: noTelepon.trim() || undefined,
     };
     onAddPersonnel(created);
     onNotify(
@@ -85,6 +95,8 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
       'success'
     );
     setNama('');
+    setTanggalLahir('');
+    setNoTelepon('');
   };
 
   const handleCopy = async (person: Personnel) => {
@@ -166,7 +178,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-            <div className="sm:col-span-6">
+            <div className="sm:col-span-4">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Nama Lengkap <span className="text-red-600">*</span>
               </label>
@@ -183,7 +195,7 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
               />
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Peran
               </label>
@@ -205,7 +217,32 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
               </div>
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Tanggal Lahir
+              </label>
+              <input
+                type="date"
+                value={tanggalLahir}
+                onChange={(e) => setTanggalLahir(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-[#C8232C]"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                No. WhatsApp
+              </label>
+              <input
+                type="tel"
+                value={noTelepon}
+                onChange={(e) => setNoTelepon(e.target.value)}
+                placeholder="08xxxxxxxxxx"
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-[#C8232C]"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
               <button
                 type="submit"
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#C8232C] hover:bg-[#A31B22] text-white text-sm font-semibold transition-colors whitespace-nowrap"
@@ -300,6 +337,45 @@ export const PersonnelPage: React.FC<PersonnelPageProps> = ({
                       </span>
                     )}
                   </div>
+
+                  {/* Optional Birth Date & WhatsApp quick inputs for Birthday Wishes */}
+                  {onUpdatePersonnel && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                          Tgl Lahir {person.tanggal_lahir ? `(${formatDynamicAge(person.tanggal_lahir)})` : ''}
+                        </label>
+                        <input
+                          type="date"
+                          value={normalizeBirthDateIso(person.tanggal_lahir) || ''}
+                          onChange={(e) =>
+                            onUpdatePersonnel({
+                              ...person,
+                              tanggal_lahir: normalizeBirthDateIso(e.target.value),
+                            })
+                          }
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-mono text-slate-700 focus:outline-none focus:border-[#C8232C]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                          No. WhatsApp
+                        </label>
+                        <input
+                          type="tel"
+                          value={person.no_telepon || ''}
+                          onChange={(e) =>
+                            onUpdatePersonnel({
+                              ...person,
+                              no_telepon: e.target.value.trim() || undefined,
+                            })
+                          }
+                          placeholder="08xxxxxxxxxx"
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-mono text-slate-700 focus:outline-none focus:border-[#C8232C]"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* CODE128 Visual Barcode */}
                   <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-3 flex justify-center">

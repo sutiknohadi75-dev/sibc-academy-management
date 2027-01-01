@@ -27,13 +27,20 @@ import {
 } from 'recharts';
 import type {
   CoachAttendanceLog,
+  CoachPaymentCategory,
   CoachPayrollRecord,
   CoachProfile,
   NavigationIntent,
   Student,
   TuitionPayment,
 } from '../types';
-import { DEFAULT_MONTHLY_FEE, MONTH_NAMES, PAYMENT_YEARS } from '../types';
+import {
+  DEFAULT_MONTHLY_FEE,
+  getCoachPaymentCategoryLabel,
+  MONTH_NAMES,
+  normalizeCoachPaymentCategory,
+  PAYMENT_YEARS,
+} from '../types';
 import { formatIndonesianDate } from '../utils/calculations';
 import {
   downloadFinancialReportAnnualPdf,
@@ -86,6 +93,7 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
   const [viewMode, setViewMode] = useState<FinanceViewMode>('monthly');
   const [selectedMonth, setSelectedMonth] = useState<number>(() => getCurrentMonthWib());
   const [selectedYear, setSelectedYear] = useState<number>(() => getCurrentYearWib());
+  const [payrollCatFilter, setPayrollCatFilter] = useState<'all' | CoachPaymentCategory>('all');
   const [exportingPdf, setExportingPdf] = useState(false);
 
   const monthLabel = MONTH_NAMES[selectedMonth - 1];
@@ -101,17 +109,29 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
     return map;
   }, [students]);
 
+  const coachById = useMemo(() => {
+    const map = new Map<string, CoachProfile>();
+    coaches.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [coaches]);
+
+  // Index ONLY Latihan Rutin payroll records by unique_key (Non-Rutin records are handled separately)
   const payrollByKey = useMemo(() => {
     const map = new Map<string, CoachPayrollRecord>();
-    coachPayroll.forEach((r) => map.set(r.unique_key, r));
+    coachPayroll.forEach((r) => {
+      if (normalizeCoachPaymentCategory(r.kategori, r.unique_key) === 'rutin') {
+        map.set(r.unique_key, r);
+      }
+    });
     return map;
   }, [coachPayroll]);
 
-  // Helper: compute coach payroll breakdown for any (year, month) identically to CoachPayrollPage
+  // Helper: compute coach payroll breakdown (Latihan Rutin + Non-Rutin Private & Event) for any (year, month)
   const computeCoachPayrollForMonth = useMemo(() => {
     return (year: number, month: number): FinancialMonthlyPayrollRow[] => {
       const prefix = `${year}-${String(month).padStart(2, '0')}`;
-      return coaches.map((coach) => {
+
+      const rutinRows: FinancialMonthlyPayrollRow[] = coaches.map((coach) => {
         const logsForCoach = coachAttendanceLogs.filter(
           (l) => l.coach_id === coach.id && l.tanggal.startsWith(prefix)
         );
@@ -122,11 +142,20 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
         const jumlahHadir =
           logsForCoach.length > 0 ? hadirLogs.length : (saved?.jumlah_hadir ?? 0);
         const feePerComing = saved?.fee_per_coming ?? coach.fee_per_coming;
-        const totalGaji = jumlahHadir * feePerComing;
+        const autoTotal = jumlahHadir * feePerComing;
+        const savedAuto = saved ? saved.jumlah_hadir * saved.fee_per_coming : null;
+        const isManualTotal =
+          saved !== undefined &&
+          Number.isFinite(Number(saved.total_gaji)) &&
+          saved.total_gaji !== savedAuto;
+        const totalGaji = isManualTotal ? Number(saved.total_gaji) : autoTotal;
 
         return {
           coachName: coach.nama,
           barcodeCode: coach.barcode_code,
+          kategori: 'rutin',
+          judulKegiatan: '',
+          tanggalKegiatan: '',
           jumlahHadir,
           feePerComing,
           totalGaji,
@@ -135,8 +164,38 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
           catatan: saved?.catatan || '',
         };
       });
+
+      const nonRutinRows: FinancialMonthlyPayrollRow[] = coachPayroll
+        .filter((r) => {
+          const cat = normalizeCoachPaymentCategory(r.kategori, r.unique_key);
+          return cat !== 'rutin' && r.tahun === year && r.bulan === month;
+        })
+        .sort((a, b) =>
+          (b.tanggal_kegiatan || b.tanggal_bayar || '').localeCompare(
+            a.tanggal_kegiatan || a.tanggal_bayar || ''
+          )
+        )
+        .map((r) => {
+          const cat = normalizeCoachPaymentCategory(r.kategori, r.unique_key);
+          const coach = coachById.get(r.coach_id);
+          return {
+            coachName: coach?.nama || r.coach_name || 'Pelatih',
+            barcodeCode: coach?.barcode_code || r.coach_id,
+            kategori: cat,
+            judulKegiatan: r.judul_kegiatan || '',
+            tanggalKegiatan: r.tanggal_kegiatan || '',
+            jumlahHadir: Number(r.jumlah_hadir) || 1,
+            feePerComing: Number(r.fee_per_coming) || 0,
+            totalGaji: Number(r.total_gaji) || 0,
+            status: r.status,
+            tanggalBayar: r.tanggal_bayar || '',
+            catatan: r.catatan || '',
+          };
+        });
+
+      return [...rutinRows, ...nonRutinRows];
     };
-  }, [coaches, coachAttendanceLogs, payrollByKey]);
+  }, [coaches, coachAttendanceLogs, payrollByKey, coachPayroll, coachById]);
 
   // Annual 12-month cashflow dataset for selectedYear (drives Chart + Annual Table)
   const annualRows = useMemo<FinancialAnnualMonthRow[]>(() => {
@@ -228,31 +287,76 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
     return totals;
   }, [monthlyTuitionRows]);
 
-  // Monthly detailed payroll rows (show all coaches with activity or all coaches if any have payroll)
+  // Monthly detailed payroll rows (Rutin active + all Non-Rutin Private/Event entries)
   const monthlyPayrollRows = useMemo<FinancialMonthlyPayrollRow[]>(() => {
     const all = computeCoachPayrollForMonth(selectedYear, selectedMonth);
-    const activeOnly = all.filter((r) => r.jumlahHadir > 0 || r.totalGaji > 0);
+    const activeOnly = all.filter(
+      (r) => r.jumlahHadir > 0 || r.totalGaji > 0 || (r.kategori && r.kategori !== 'rutin')
+    );
     return activeOnly.length > 0 ? activeOnly : all;
   }, [computeCoachPayrollForMonth, selectedYear, selectedMonth]);
 
+  const filteredMonthlyPayrollRows = useMemo(() => {
+    if (payrollCatFilter === 'all') return monthlyPayrollRows;
+    return monthlyPayrollRows.filter((r) => (r.kategori || 'rutin') === payrollCatFilter);
+  }, [monthlyPayrollRows, payrollCatFilter]);
+
+  const payrollCategoryCounts = useMemo(() => {
+    let rutin = 0;
+    let priv = 0;
+    let evt = 0;
+    monthlyPayrollRows.forEach((r) => {
+      const cat = r.kategori || 'rutin';
+      if (cat === 'private') priv += 1;
+      else if (cat === 'event') evt += 1;
+      else rutin += 1;
+    });
+    return { all: monthlyPayrollRows.length, rutin, private: priv, event: evt };
+  }, [monthlyPayrollRows]);
+
   const monthlySummary = useMemo(() => {
     const totalIncome = monthlyTuitionRows.reduce((sum, r) => sum + r.nominal, 0);
-    let totalPayrollPaid = 0;
-    let totalPayrollPending = 0;
+    let rutinPaid = 0;
+    let rutinPending = 0;
+    let rutinPaidCount = 0;
+    let privatePaid = 0;
+    let eventPaid = 0;
+    let nonRutinPaid = 0;
+    let nonRutinPending = 0;
+    let nonRutinPaidCount = 0;
+    let nonRutinCount = 0;
     let paidCoachCount = 0;
     let totalCoachSessions = 0;
 
     monthlyPayrollRows.forEach((r) => {
+      const cat = r.kategori || 'rutin';
       totalCoachSessions += r.jumlahHadir;
+      if (cat !== 'rutin') {
+        nonRutinCount += 1;
+      }
       if (r.totalGaji <= 0) return;
       if (r.status === 'Lunas') {
-        totalPayrollPaid += r.totalGaji;
         paidCoachCount += 1;
+        if (cat === 'rutin') {
+          rutinPaid += r.totalGaji;
+          rutinPaidCount += 1;
+        } else {
+          nonRutinPaid += r.totalGaji;
+          nonRutinPaidCount += 1;
+          if (cat === 'private') privatePaid += r.totalGaji;
+          else if (cat === 'event') eventPaid += r.totalGaji;
+        }
       } else {
-        totalPayrollPending += r.totalGaji;
+        if (cat === 'rutin') {
+          rutinPending += r.totalGaji;
+        } else {
+          nonRutinPending += r.totalGaji;
+        }
       }
     });
 
+    const totalPayrollPaid = rutinPaid + nonRutinPaid;
+    const totalPayrollPending = rutinPending + nonRutinPending;
     const totalPayrollAll = totalPayrollPaid + totalPayrollPending;
     const netCashBalance = totalIncome - totalPayrollPaid;
     const netAccruedBalance = totalIncome - totalPayrollAll;
@@ -262,6 +366,15 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
     return {
       totalIncome,
       tuitionCount: monthlyTuitionRows.length,
+      rutinPaid,
+      rutinPending,
+      rutinPaidCount,
+      privatePaid,
+      eventPaid,
+      nonRutinPaid,
+      nonRutinPending,
+      nonRutinPaidCount,
+      nonRutinCount,
       totalPayrollPaid,
       totalPayrollPending,
       totalPayrollAll,
@@ -312,6 +425,10 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
           totalPayrollPaid: monthlySummary.totalPayrollPaid,
           totalPayrollPending: monthlySummary.totalPayrollPending,
           totalPayrollAll: monthlySummary.totalPayrollAll,
+          rutinPaid: monthlySummary.rutinPaid,
+          nonRutinPaid: monthlySummary.nonRutinPaid,
+          privatePaid: monthlySummary.privatePaid,
+          eventPaid: monthlySummary.eventPaid,
           netCashBalance: monthlySummary.netCashBalance,
           netAccruedBalance: monthlySummary.netAccruedBalance,
           tuitionRows: monthlyTuitionRows,
@@ -343,12 +460,17 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
           Nominal: monthlySummary.totalIncome,
         },
         {
-          Kategori: 'Pengeluaran Payroll Pelatih (Lunas)',
-          Keterangan: `${monthlySummary.paidCoachCount} pelatih lunas`,
-          Nominal: -monthlySummary.totalPayrollPaid,
+          Kategori: 'Pengeluaran Payroll Latihan Rutin (Lunas)',
+          Keterangan: `${monthlySummary.rutinPaidCount} pelatih lunas`,
+          Nominal: -monthlySummary.rutinPaid,
         },
         {
-          Kategori: 'Kewajiban Payroll Belum Dibayar',
+          Kategori: 'Pengeluaran Payroll Non-Rutin — Private & Event (Lunas)',
+          Keterangan: `${monthlySummary.nonRutinPaidCount} transaksi lunas (Private ${formatRupiah(monthlySummary.privatePaid)} · Event ${formatRupiah(monthlySummary.eventPaid)})`,
+          Nominal: -monthlySummary.nonRutinPaid,
+        },
+        {
+          Kategori: 'Kewajiban Payroll Belum Dibayar (Rutin + Non-Rutin)',
           Keterangan: 'Belum dicairkan',
           Nominal: monthlySummary.totalPayrollPending,
         },
@@ -380,8 +502,11 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
             No: i + 1,
             Nama_Pelatih: `Coach ${r.coachName}`,
             Kode: r.barcodeCode,
-            Jumlah_Hadir: r.jumlahHadir,
-            Fee_Per_Coming: r.feePerComing,
+            Kategori: getCoachPaymentCategoryLabel(r.kategori),
+            Kegiatan: r.judulKegiatan || (r.kategori === 'rutin' ? 'Latihan Rutin Bulanan' : '-'),
+            Tanggal_Kegiatan: r.tanggalKegiatan || '-',
+            Jumlah_Sesi: r.jumlahHadir,
+            Fee_Per_Sesi: r.feePerComing,
             Total_Gaji: r.totalGaji,
             Status: r.status,
             Tanggal_Bayar: r.tanggalBayar,
@@ -600,16 +725,18 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
             <p className="text-2xl font-extrabold font-mono text-[#C8232C] tabular-nums">
               {formatRupiah(kpiPayrollPaid)}
             </p>
-            <div className="flex items-center justify-between mt-1">
+            <div className="flex items-center justify-between mt-1 gap-2">
               <span className="text-[11px] text-slate-500">
                 {viewMode === 'monthly'
-                  ? `${monthlySummary.paidCoachCount} coach lunas`
-                  : `Realisasi tahun ${selectedYear}`}
+                  ? monthlySummary.nonRutinPaid > 0
+                    ? `Rutin ${formatCompactRp(monthlySummary.rutinPaid)} · Non-Rutin ${formatCompactRp(monthlySummary.nonRutinPaid)}`
+                    : `${monthlySummary.paidCoachCount} item lunas (Rutin & Non-Rutin)`
+                  : `Realisasi Rutin & Non-Rutin ${selectedYear}`}
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate({ page: 'coach-payroll' })}
-                className="text-[11px] font-bold text-[#142157] hover:text-[#C8232C]"
+                className="text-[11px] font-bold text-[#142157] hover:text-[#C8232C] shrink-0"
               >
                 Kelola Payroll →
               </button>
@@ -797,21 +924,37 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
                   </tr>
                   <tr>
                     <td className="py-2.5 px-4 font-bold text-[#142157]">
-                      B. Pengeluaran Payroll Pelatih Lunas ({monthlySummary.paidCoachCount} pelatih)
+                      B1. Pengeluaran Payroll Latihan Rutin Lunas ({monthlySummary.rutinPaidCount}{' '}
+                      pelatih)
                     </td>
                     <td className="py-2.5 px-4 text-slate-500">
-                      Realisasi kas keluar honorarium pelatih periode {monthLabel} {selectedYear}
+                      Realisasi kas keluar honorarium latihan rutin periode {monthLabel}{' '}
+                      {selectedYear}
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono font-extrabold text-[#C8232C] whitespace-nowrap tabular-nums">
-                      - {formatRupiah(monthlySummary.totalPayrollPaid)}
+                      - {formatRupiah(monthlySummary.rutinPaid)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-4 font-bold text-[#142157]">
+                      B2. Pengeluaran Payroll Non-Rutin Lunas ({monthlySummary.nonRutinPaidCount}{' '}
+                      transaksi)
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-500">
+                      Private {formatRupiah(monthlySummary.privatePaid)} · Event{' '}
+                      {formatRupiah(monthlySummary.eventPaid)}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono font-extrabold text-[#C8232C] whitespace-nowrap tabular-nums">
+                      - {formatRupiah(monthlySummary.nonRutinPaid)}
                     </td>
                   </tr>
                   <tr>
                     <td className="py-2.5 px-4 font-semibold text-slate-700">
-                      C. Kewajiban Payroll Belum Dibayar
+                      C. Kewajiban Payroll Belum Dibayar (Rutin + Non-Rutin)
                     </td>
                     <td className="py-2.5 px-4 text-slate-500">
-                      Belum berstatus Lunas pada menu Pembayaran Pelatih
+                      Rutin {formatRupiah(monthlySummary.rutinPending)} · Non-Rutin{' '}
+                      {formatRupiah(monthlySummary.nonRutinPending)} (belum berstatus Lunas)
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono font-bold text-amber-700 whitespace-nowrap tabular-nums">
                       {formatRupiah(monthlySummary.totalPayrollPending)}
@@ -824,7 +967,7 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
                         : 'bg-red-50/70 font-extrabold'
                     }
                   >
-                    <td className="py-3 px-4 text-[#142157]">SALDO KAS BERSIH (A − B)</td>
+                    <td className="py-3 px-4 text-[#142157]">SALDO KAS BERSIH (A − B1 − B2)</td>
                     <td className="py-3 px-4 text-slate-600 font-medium">
                       Estimasi setelah seluruh payroll terbayar:{' '}
                       <strong className="font-mono">
@@ -913,71 +1056,150 @@ export const FinancialReportPage: React.FC<FinancialReportPageProps> = ({
               </div>
             </div>
 
-            {/* Detail B: Pengeluaran Payroll Pelatih */}
+            {/* Detail B: Pengeluaran Payroll Pelatih (Rutin & Non-Rutin) */}
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#142157]">
                   <Banknote className="w-4 h-4 text-[#C8232C]" />
-                  B. Rincian Pengeluaran Payroll Pelatih ({monthlyPayrollRows.length} Pelatih)
+                  B. Rincian Pengeluaran Payroll Pelatih — Rutin & Non-Rutin (
+                  {filteredMonthlyPayrollRows.length} Item)
                 </h4>
                 <span className="font-mono text-xs font-extrabold text-[#C8232C]">
                   Lunas: {formatRupiah(monthlySummary.totalPayrollPaid)} · Total:{' '}
                   {formatRupiah(monthlySummary.totalPayrollAll)}
                 </span>
               </div>
+
+              {/* Category Filter Bar */}
+              <div className="flex flex-wrap items-center gap-1.5 no-print">
+                {(
+                  [
+                    { id: 'all', label: `Semua (${payrollCategoryCounts.all})` },
+                    { id: 'rutin', label: `Latihan Rutin (${payrollCategoryCounts.rutin})` },
+                    { id: 'private', label: `Private (${payrollCategoryCounts.private})` },
+                    { id: 'event', label: `Event (${payrollCategoryCounts.event})` },
+                  ] as const
+                ).map((tab) => {
+                  const active = payrollCatFilter === tab.id;
+                  const activeClass =
+                    tab.id === 'private'
+                      ? 'bg-violet-600 text-white border-violet-600'
+                      : tab.id === 'event'
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-[#142157] text-white border-[#142157]';
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPayrollCatFilter(tab.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                        active
+                          ? activeClass
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold tracking-wider text-slate-500">
                       <th className="py-2.5 px-3 text-center w-10">NO</th>
                       <th className="py-2.5 px-3">NAMA PELATIH</th>
-                      <th className="py-2.5 px-3 text-center">KEHADIRAN</th>
-                      <th className="py-2.5 px-3 text-right">FEE / COMING</th>
+                      <th className="py-2.5 px-3 text-center">KATEGORI</th>
+                      <th className="py-2.5 px-3 text-center">SESI</th>
+                      <th className="py-2.5 px-3 text-right">FEE / SESI</th>
                       <th className="py-2.5 px-3 text-right">TOTAL GAJI</th>
                       <th className="py-2.5 px-3 text-center">STATUS</th>
-                      <th className="py-2.5 px-3">CATATAN / TGL BAYAR</th>
+                      <th className="py-2.5 px-3">KEGIATAN / CATATAN</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {monthlyPayrollRows.map((row, i) => (
-                      <tr key={`${row.barcodeCode}-${i}`} className="hover:bg-slate-50/70">
-                        <td className="py-2 px-3 text-center font-mono text-slate-500">
-                          {i + 1}
-                        </td>
-                        <td className="py-2 px-3 whitespace-nowrap">
-                          <p className="font-bold text-[#142157]">Coach {row.coachName}</p>
-                          <p className="text-[10px] font-mono text-slate-400">
-                            {row.barcodeCode}
-                          </p>
-                        </td>
-                        <td className="py-2 px-3 text-center font-mono font-bold text-slate-700">
-                          {row.jumlahHadir} Sesi
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono text-slate-700 whitespace-nowrap tabular-nums">
-                          {formatRupiah(row.feePerComing)}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-extrabold text-[#C8232C] whitespace-nowrap tabular-nums">
-                          {formatRupiah(row.totalGaji)}
-                        </td>
-                        <td className="py-2 px-3 text-center whitespace-nowrap">
-                          {row.status === 'Lunas' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[10px]">
-                              <CheckCircle2 className="w-3 h-3" />
-                              Lunas
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[10px]">
-                              <Clock className="w-3 h-3" />
-                              Belum
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2 px-3 text-[11px] text-slate-600">
-                          {row.catatan ||
-                            (row.tanggalBayar ? formatIndonesianDate(row.tanggalBayar) : '-')}
+                    {filteredMonthlyPayrollRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-7 text-center text-slate-400">
+                          Belum ada data pembayaran pelatih untuk kategori ini pada bulan{' '}
+                          {monthLabel} {selectedYear}.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      filteredMonthlyPayrollRows.map((row, i) => {
+                        const cat = row.kategori || 'rutin';
+                        const badgeClass =
+                          cat === 'private'
+                            ? 'bg-violet-50 border-violet-200 text-violet-700'
+                            : cat === 'event'
+                              ? 'bg-amber-50 border-amber-200 text-amber-800'
+                              : 'bg-blue-50 border-blue-200 text-[#142157]';
+                        return (
+                          <tr
+                            key={`${row.barcodeCode}-${cat}-${i}`}
+                            className="hover:bg-slate-50/70"
+                          >
+                            <td className="py-2 px-3 text-center font-mono text-slate-500">
+                              {i + 1}
+                            </td>
+                            <td className="py-2 px-3 whitespace-nowrap">
+                              <p className="font-bold text-[#142157]">Coach {row.coachName}</p>
+                              <p className="text-[10px] font-mono text-slate-400">
+                                {row.barcodeCode}
+                              </p>
+                            </td>
+                            <td className="py-2 px-3 text-center whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md border font-bold text-[10px] ${badgeClass}`}
+                              >
+                                {getCoachPaymentCategoryLabel(cat)}
+                              </span>
+                            </td>
+                            <td className="py-2 px-3 text-center font-mono font-bold text-slate-700 whitespace-nowrap">
+                              {row.jumlahHadir} Sesi
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono text-slate-700 whitespace-nowrap tabular-nums">
+                              {formatRupiah(row.feePerComing)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-extrabold text-[#C8232C] whitespace-nowrap tabular-nums">
+                              {formatRupiah(row.totalGaji)}
+                            </td>
+                            <td className="py-2 px-3 text-center whitespace-nowrap">
+                              {row.status === 'Lunas' ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[10px]">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  Lunas
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[10px]">
+                                  <Clock className="w-3 h-3" />
+                                  Belum
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-[11px] text-slate-600">
+                              {row.judulKegiatan && (
+                                <p className="font-semibold text-slate-800">{row.judulKegiatan}</p>
+                              )}
+                              <p className="text-[11px] text-slate-500">
+                                {[
+                                  row.tanggalKegiatan
+                                    ? formatIndonesianDate(row.tanggalKegiatan)
+                                    : '',
+                                  row.catatan ||
+                                    (row.tanggalBayar
+                                      ? `Bayar: ${formatIndonesianDate(row.tanggalBayar)}`
+                                      : ''),
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || '-'}
+                              </p>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>

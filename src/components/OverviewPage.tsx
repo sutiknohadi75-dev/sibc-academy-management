@@ -39,6 +39,7 @@ import type {
   EventCategory,
   MediaItem,
   NavigationIntent,
+  Personnel,
   Quarter,
   Student,
   StudentPhotoMap,
@@ -56,13 +57,16 @@ import { HERO_BANNER_IMAGE } from '../data/seedData';
 import {
   DEFAULT_ACADEMIC_YEAR,
   DEFAULT_QUARTER,
+  formatDynamicAge,
   formatIndonesianDate,
   getAttendancePercent,
+  getEffectiveKuInfo,
   getStudentInitials,
   getTotalPoints,
   needsDisciplineAttention,
 } from '../utils/calculations';
 import { getTodayWibIsoDate } from '../utils/wibTime';
+import { BirthdayBanner } from './BirthdayBanner';
 import { MediaRenderer } from './MediaRenderer';
 import { MediaZoomLightbox } from './MediaZoomLightbox';
 
@@ -73,6 +77,7 @@ interface OverviewPageProps {
   media: MediaItem[];
   schedules: TrainingSchedule[];
   coachProfiles: CoachProfile[];
+  personnel: Personnel[];
   role: UserRole;
   onNavigate: (intent: NavigationIntent) => void;
   onOpenLogin: () => void;
@@ -121,6 +126,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   media,
   schedules,
   coachProfiles,
+  personnel,
   role,
   onNavigate,
   onOpenLogin,
@@ -146,10 +152,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   );
 
   const genderCounts = useMemo(() => {
-    const putra = students.filter((s) => s.gender === 'Putra').length;
-    const putri = students.filter((s) => s.gender === 'Putri').length;
+    const putra = activeStudents.filter((s) => s.gender === 'Putra').length;
+    const putri = activeStudents.filter((s) => s.gender === 'Putri').length;
     return { putra, putri };
-  }, [students]);
+  }, [activeStudents]);
 
   const activeQuarterEvals = useMemo(
     () =>
@@ -214,6 +220,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const kpis = useMemo(() => {
     const total = students.length;
     const active = activeStudents.length;
+    const inactive = Math.max(0, total - active);
+    const activeIdSet = new Set(activeStudents.map((s) => s.nomor_id));
     const evaluatedCount = activeStudents.filter((s) =>
       evalByStudent.has(s.nomor_id)
     ).length;
@@ -222,28 +230,28 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     let sumPct = 0;
     let countPct = 0;
     activeQuarterEvals.forEach((e) => {
-      if (e.jumlah_jadwal > 0) {
+      if (activeIdSet.has(e.nomor_id) && e.jumlah_jadwal > 0) {
         sumPct += getAttendancePercent(e.jumlah_hadir, e.jumlah_jadwal);
         countPct += 1;
       }
     });
     const avgAttendance = countPct > 0 ? Math.round(sumPct / countPct) : 0;
 
-    return { total, active, evaluatedCount, progressPct, avgAttendance };
+    return { total, active, inactive, evaluatedCount, progressPct, avgAttendance };
   }, [students, activeStudents, activeQuarterEvals, evalByStudent]);
 
   // Stacked bar chart: Putra vs Putri per KU bracket (U8, U10, U12, U14, U16)
   const genderPerBracket = useMemo(() => {
     const brackets = ['U8', 'U10', 'U12', 'U14', 'U16'];
     return brackets.map((b) => {
-      const inBracket = students.filter((s) => s.kelompok.includes(` ${b} `));
+      const inBracket = activeStudents.filter((s) => s.kelompok.includes(` ${b} `));
       return {
         ku: b,
         Putra: inBracket.filter((s) => s.gender === 'Putra').length,
         Putri: inBracket.filter((s) => s.gender === 'Putri').length,
       };
     });
-  }, [students]);
+  }, [activeStudents]);
 
   // Attendance per exact KU
   const attendancePerKu = useMemo(() => {
@@ -417,6 +425,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       {topKuLeaders.map((leader) => {
         const photoUrl = studentPhotos[leader.student.nomor_id];
         const initials = getStudentInitials(leader.student.nama);
+        const kuInfo = getEffectiveKuInfo(leader.student);
         const itemContent = (
           <>
             {photoUrl ? (
@@ -434,7 +443,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               </span>
             )}
             <span className="px-1.5 py-0.5 rounded bg-white/10 text-[#FCA5A5] border border-white/10 text-[10px] font-bold tracking-wide shrink-0">
-              {leader.kuShort}
+              {kuInfo.effectiveKu !== '-' ? `${leader.kuShort} · ${kuInfo.effectiveKu}` : leader.kuShort}
             </span>
             <span className="font-bold text-white text-xs whitespace-nowrap">
               {leader.student.nama}
@@ -718,6 +727,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           )}
         </div>
       </section>
+
+      {/* Automatic Birthday Celebration Banner (Hidden automatically when nobody has a birthday today) */}
+      <BirthdayBanner
+        students={students}
+        studentPhotos={studentPhotos}
+        coachProfiles={coachProfiles}
+        personnel={personnel}
+      />
 
       {/* Running Text: Jadwal Latihan Hari Ini + Foto Coach (Directly Below Hero Banner) */}
       <section
@@ -1005,14 +1022,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               {kpis.active}
             </p>
             <p className="text-xs text-slate-500 mt-1 tabular-nums">
-              dari {kpis.total} total data terdaftar
+              {kpis.inactive > 0
+                ? `dari ${kpis.total} total · ${kpis.inactive} tidak aktif`
+                : `dari ${kpis.total} total data terdaftar`}
             </p>
           </div>
         </div>
 
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Putra / Putri</span>
+            <span className="text-xs font-semibold text-slate-500">Putra / Putri (Aktif)</span>
             <Users className="w-5 h-5 text-[#C8232C]" />
           </div>
           <div>
@@ -1020,11 +1039,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               {genderCounts.putra} / {genderCounts.putri}
             </p>
             <p className="text-xs text-slate-500 mt-1 tabular-nums">
-              {kpis.total > 0
-                ? `${Math.round((genderCounts.putra / kpis.total) * 100)}% Putra · ${Math.round(
-                    (genderCounts.putri / kpis.total) * 100
+              {kpis.active > 0
+                ? `${Math.round((genderCounts.putra / kpis.active) * 100)}% Putra · ${Math.round(
+                    (genderCounts.putri / kpis.active) * 100
                   )}% Putri`
-                : 'Belum ada data'}
+                : 'Belum ada siswa aktif'}
             </p>
           </div>
         </div>
@@ -1533,7 +1552,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                           {student.nama}
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                          {student.kelompok} · Hadir {evaluation.jumlah_hadir}/
+                          {student.kelompok}
+                          {(() => {
+                            const kuInfo = getEffectiveKuInfo(student);
+                            return kuInfo.effectiveKu !== '-'
+                              ? ` (${kuInfo.effectiveKu} · ${formatDynamicAge(
+                                  student.tanggal_lahir,
+                                  new Date(),
+                                  '-',
+                                  student.tahun_kelahiran
+                                )})`
+                              : '';
+                          })()}{' '}
+                          · Hadir {evaluation.jumlah_hadir}/
                           {evaluation.jumlah_jadwal} ({pct}%) · Telat{' '}
                           {evaluation.keterlambatan}x
                         </p>

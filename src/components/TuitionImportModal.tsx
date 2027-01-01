@@ -320,14 +320,16 @@ export const TuitionImportModal: React.FC<TuitionImportModalProps> = ({
 
       // Verify required headers exist (case-insensitive)
       const firstKeys = new Set(Object.keys(rawJson[0]).map(normalizeHeaderKey));
-      const missingCore = ['nomor_id', 'bulan', 'tahun'].filter(
-        (col) => !firstKeys.has(col)
-      );
+      const hasIdHeader = firstKeys.has('nomor_id') || firstKeys.has('no_induk');
+      const missingCore = [
+        ...(!hasIdHeader ? ['nomor_id / no_induk'] : []),
+        ...(['bulan', 'tahun'].filter((col) => !firstKeys.has(col))),
+      ];
       if (missingCore.length > 0) {
         setParseError(
           `Kolom wajib tidak ditemukan: ${missingCore.join(
             ', '
-          )}. Pastikan header mengikuti template (nomor_id, bulan, tahun, nominal, status, metode, tanggal_bayar, catatan).`
+          )}. Pastikan header mengikuti template (nomor_id / no_induk, bulan, tahun, nominal, status, metode, tanggal_bayar, catatan).`
         );
         return;
       }
@@ -343,10 +345,13 @@ export const TuitionImportModal: React.FC<TuitionImportModalProps> = ({
           normalized[normalizeHeaderKey(k)] = v;
         });
 
-        const rawId = String(normalized.nomor_id ?? '').trim();
-        const paddedId = /^\d{1,8}$/.test(rawId) ? rawId.padStart(8, '0') : rawId;
+        const rawId = String(normalized.nomor_id ?? normalized.no_induk ?? '').trim();
+        const isNumericId = /^\d+$/.test(rawId);
         const matchedStudent =
-          studentByNomorId.get(rawId) || studentByNomorId.get(paddedId);
+          studentByNomorId.get(rawId) ||
+          (isNumericId ? studentByNomorId.get(rawId.padStart(9, '0')) : undefined) ||
+          (isNumericId ? studentByNomorId.get(rawId.padStart(8, '0')) : undefined) ||
+          (isNumericId ? studentByNomorId.get(rawId.padStart(7, '0')) : undefined);
         const resolvedNomorId = matchedStudent ? matchedStudent.nomor_id : rawId;
 
         const bulan = parseMonthValue(normalized.bulan);

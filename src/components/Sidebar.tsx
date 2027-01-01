@@ -2,10 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   Banknote,
   BarChart3,
+  BookOpen,
   CalendarClock,
   ClipboardCheck,
   ClipboardList,
   FileArchive,
+  FileCheck2,
   FileSpreadsheet,
   FileText,
   Images,
@@ -56,6 +58,7 @@ export const PUBLIC_PAGES: NavPage[] = [
   'report-card',
   'tuition',
   'gallery',
+  'curriculum',
 ];
 
 export const COACH_PAGES: NavPage[] = [
@@ -67,8 +70,10 @@ export const COACH_PAGES: NavPage[] = [
   'absensi-izin',
   'coach-attendance',
   'database',
+  'dispensation',
   'report-card',
   'gallery',
+  'curriculum',
   'coach-schedule',
 ];
 
@@ -109,8 +114,15 @@ export const NAV_ITEMS: {
   { id: 'database', label: 'Database Siswa', shortLabel: 'Siswa', icon: Users },
   { id: 'tuition', label: 'Iuran Siswa', shortLabel: 'Iuran', icon: Wallet },
   { id: 'archive', label: 'Arsip Dokumen', shortLabel: 'Arsip', icon: FileArchive },
+  {
+    id: 'dispensation',
+    label: 'Permohonan Dispensasi',
+    shortLabel: 'Dispensasi',
+    icon: FileCheck2,
+  },
   { id: 'report-card', label: 'Raport Siswa', shortLabel: 'Raport', icon: FileSpreadsheet },
   { id: 'gallery', label: 'Galeri & Jadwal', shortLabel: 'Galeri', icon: Images },
+  { id: 'curriculum', label: 'Kurikulum Latihan', shortLabel: 'Kurikulum', icon: BookOpen },
   { id: 'coach-schedule', label: 'Jadwal Pelatih', shortLabel: 'Pelatih', icon: CalendarClock },
   { id: 'personnel', label: 'Kelola Personil', shortLabel: 'Personil', icon: UserCog },
 ];
@@ -150,6 +162,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           s.nama.toLowerCase().includes(q) ||
           s.nomor_id.toLowerCase().includes(q) ||
           s.nomor_punggung.toLowerCase().includes(q) ||
+          (s.nama_jersey || '').toLowerCase().includes(q) ||
+          (s.kelas || '').toLowerCase().includes(q) ||
           s.kelompok.toLowerCase().includes(q)
       )
       .slice(0, 5);
@@ -304,7 +318,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onChange={(e) => setQuery(e.target.value)}
                 onFocus={() => setFocused(true)}
                 onBlur={() => setTimeout(() => setFocused(false), 180)}
-                placeholder="Cari siswa, ID, KU, Akta, KK..."
+                placeholder="Cari siswa, No Induk, Kelas, KU, Akta..."
                 aria-label="Pencarian cepat dokumen dan siswa"
                 className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#0E1740] border border-white/15 text-xs text-white placeholder:text-blue-300/70 focus:outline-none focus:border-[#C8232C] focus:ring-1 focus:ring-[#C8232C] transition-colors"
               />
@@ -374,11 +388,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               >
                                 <User className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
                                 <div className="min-w-0">
-                                  <p className="text-xs font-semibold text-slate-900 truncate">
-                                    {stu.nama}
-                                  </p>
+                                  <div className="flex items-center gap-1.5">
+                                    <p className="text-xs font-semibold text-slate-900 truncate">
+                                      {stu.nama}
+                                    </p>
+                                    {stu.status_aktif !== 'Aktif' && (
+                                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                                        Tidak Aktif
+                                      </span>
+                                    )}
+                                  </div>
                                   <p className="text-[10px] text-slate-500 font-mono truncate">
-                                    {stu.nomor_id} · {stu.kelompok}
+                                    {stu.nomor_id} · {stu.kelas || stu.kelompok}
+                                    {stu.nomor_punggung ? ` · #${stu.nomor_punggung}` : ''}
                                   </p>
                                 </div>
                               </button>

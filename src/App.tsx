@@ -6,13 +6,20 @@ import type {
   CoachAttendanceLog,
   CoachPayrollRecord,
   CoachProfile,
+  CurriculumStoreState,
+  CurriculumTab,
+  CustomReportParameter,
+  DispensationLetter,
+  DispensationStoreState,
   Evaluation,
   GalleryTab,
   MediaItem,
+  MonthlyCurriculumPlan,
   NavigationIntent,
   NavPage,
   Personnel,
   Quarter,
+  SessionCurriculumPlan,
   SkillParamKey,
   Student,
   StudentDocument,
@@ -20,9 +27,22 @@ import type {
   TrainingSchedule,
   TuitionPayment,
   WaAutoConfig,
+  WeeklyCurriculumPlan,
 } from './types';
-import { academyService, isSupabaseConfigured } from './services/academyService';
-import { computeAge, getAutoKU } from './utils/calculations';
+import {
+  academyService,
+  applyCustomScoresToEvaluations,
+  applyMetaToCoaches,
+  applyMetaToPersonnel,
+  applyMetaToStudents,
+  isSupabaseConfigured,
+  type StudentExtraMeta,
+} from './services/academyService';
+import {
+  calculateAgeOnDate,
+  computeAge,
+  getAutoKUFromBirthDate,
+} from './utils/calculations';
 import { getCurrentYearWib } from './utils/wibTime';
 import { AcademyLogo } from './components/AcademyLogo';
 import { ArchivePage } from './components/ArchivePage';
@@ -33,7 +53,9 @@ import { CoachAttendancePage } from './components/CoachAttendancePage';
 import { CoachInputPage } from './components/CoachInputPage';
 import { CoachPayrollPage } from './components/CoachPayrollPage';
 import { CoachSchedulePage } from './components/CoachSchedulePage';
+import { CurriculumPage } from './components/CurriculumPage';
 import { DatabasePage } from './components/DatabasePage';
+import { DispensationPage } from './components/DispensationPage';
 import { FinancialReportPage } from './components/FinancialReportPage';
 import { GallerySchedulePage } from './components/GallerySchedulePage';
 import { KuEvaluationPage } from './components/KuEvaluationPage';
@@ -63,8 +85,16 @@ const PAGE_META: Record<NavPage, { title: string; breadcrumb: string }> = {
   database: { title: 'Database & Search Siswa', breadcrumb: 'Database Siswa' },
   tuition: { title: 'Iuran Siswa & Tunggakan', breadcrumb: 'Iuran Siswa' },
   archive: { title: 'Arsip Dokumen Siswa', breadcrumb: 'Arsip Dokumen' },
+  dispensation: {
+    title: 'Permohonan Dispensasi SGBC',
+    breadcrumb: 'Permohonan Dispensasi',
+  },
   'report-card': { title: 'Raport Siswa (Siap Cetak A4)', breadcrumb: 'Raport Siswa' },
   gallery: { title: 'Galeri Media & Jadwal', breadcrumb: 'Galeri & Jadwal' },
+  curriculum: {
+    title: 'Kurikulum Latihan per Kelompok Umur',
+    breadcrumb: 'Kurikulum Latihan',
+  },
   'coach-schedule': { title: 'Jadwal Pelatih (Coach)', breadcrumb: 'Jadwal Pelatih' },
   personnel: { title: 'Kelola Personil (Admin & Coach)', breadcrumb: 'Kelola Personil' },
 };
@@ -96,7 +126,16 @@ export function App() {
   const [visibleReportParams, setVisibleReportParams] = useState<SkillParamKey[]>(
     initial.visibleReportParams
   );
+  const [customReportParams, setCustomReportParams] = useState<CustomReportParameter[]>(
+    initial.customReportParams
+  );
   const [waAutoConfig, setWaAutoConfig] = useState<WaAutoConfig>(initial.waAutoConfig);
+  const [dispensationState, setDispensationState] = useState<DispensationStoreState>(
+    initial.dispensationState
+  );
+  const [curriculumState, setCurriculumState] = useState<CurriculumStoreState>(
+    initial.curriculumState
+  );
 
   const [authSession, setAuthSession] = useState<AuthSession>(() =>
     academyService.getAuthSession()
@@ -116,6 +155,11 @@ export function App() {
   const [focusYear, setFocusYear] = useState<string | undefined>();
   const [focusQuarter, setFocusQuarter] = useState<Quarter | undefined>();
   const [focusGalleryTab, setFocusGalleryTab] = useState<GalleryTab | undefined>();
+  const [focusCurriculumGroup, setFocusCurriculumGroup] = useState<string | undefined>();
+  const [focusCurriculumTab, setFocusCurriculumTab] = useState<
+    CurriculumTab | undefined
+  >();
+  const [focusScheduleId, setFocusScheduleId] = useState<string | undefined>();
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -142,7 +186,19 @@ export function App() {
     () => academyService.saveVisibleReportParams(visibleReportParams),
     [visibleReportParams]
   );
+  useEffect(
+    () => academyService.saveCustomReportParams(customReportParams),
+    [customReportParams]
+  );
   useEffect(() => academyService.saveWaAutoConfig(waAutoConfig), [waAutoConfig]);
+  useEffect(
+    () => academyService.saveDispensationState(dispensationState),
+    [dispensationState]
+  );
+  useEffect(
+    () => academyService.saveCurriculumState(curriculumState),
+    [curriculumState]
+  );
   useEffect(() => academyService.setAuthSession(authSession), [authSession]);
   useEffect(() => academyService.setCoachName(coachName), [coachName]);
 
@@ -162,11 +218,37 @@ export function App() {
           await academyService.syncExistingDataToSupabase(initial, snap);
         }
 
+        // Non-destructively integrate the 294-student Arsip SGBA CSV dataset AND linked operational tables
+        // (evaluations, documents, tuition payments, attendance logs) with the existing Supabase database
+        const integrated =
+          await academyService.syncFullDatabaseIntegrationToSupabase(initial, snap);
+
         if (cancelled) return;
         const authoritative = Boolean(snap.initialSyncCompleted);
 
-        if (snap.students && (authoritative || snap.students.length > 0)) {
-          setStudents(snap.students);
+        const latestStudents =
+          integrated.students && integrated.students.length > 0
+            ? integrated.students
+            : snap.students;
+        const latestEvaluations =
+          integrated.evaluations && integrated.evaluations.length > 0
+            ? integrated.evaluations
+            : snap.evaluations;
+        const latestDocuments =
+          integrated.documents && integrated.documents.length > 0
+            ? integrated.documents
+            : snap.documents;
+        const latestPayments =
+          integrated.payments && integrated.payments.length > 0
+            ? integrated.payments
+            : snap.payments;
+        const latestAttendanceLogs =
+          integrated.attendanceLogs && integrated.attendanceLogs.length > 0
+            ? integrated.attendanceLogs
+            : snap.attendanceLogs;
+
+        if (latestStudents && latestStudents.length > 0) {
+          setStudents(latestStudents);
         }
         if (
           snap.studentPhotos &&
@@ -174,11 +256,11 @@ export function App() {
         ) {
           setStudentPhotos(snap.studentPhotos);
         }
-        if (snap.evaluations && (authoritative || snap.evaluations.length > 0)) {
-          setEvaluations(snap.evaluations);
+        if (latestEvaluations && latestEvaluations.length > 0) {
+          setEvaluations(latestEvaluations);
         }
-        if (snap.documents && (authoritative || snap.documents.length > 0)) {
-          setDocuments(snap.documents);
+        if (latestDocuments && latestDocuments.length > 0) {
+          setDocuments(latestDocuments);
         }
         if (snap.media && (authoritative || snap.media.length > 0)) {
           setMedia(snap.media);
@@ -189,14 +271,11 @@ export function App() {
         if (snap.personnel && (authoritative || snap.personnel.length > 0)) {
           setPersonnel(snap.personnel);
         }
-        if (snap.payments && (authoritative || snap.payments.length > 0)) {
-          setPayments(snap.payments);
+        if (latestPayments && latestPayments.length > 0) {
+          setPayments(latestPayments);
         }
-        if (
-          snap.attendanceLogs &&
-          (authoritative || snap.attendanceLogs.length > 0)
-        ) {
-          setAttendanceLogs(snap.attendanceLogs);
+        if (latestAttendanceLogs && latestAttendanceLogs.length > 0) {
+          setAttendanceLogs(latestAttendanceLogs);
         }
         if (
           snap.coachProfiles &&
@@ -216,8 +295,17 @@ export function App() {
         if (snap.visibleReportParams) {
           setVisibleReportParams(snap.visibleReportParams);
         }
+        if (snap.customReportParams) {
+          setCustomReportParams(snap.customReportParams);
+        }
         if (snap.waAutoConfig) {
           setWaAutoConfig(snap.waAutoConfig);
+        }
+        if (snap.dispensationState) {
+          setDispensationState(snap.dispensationState);
+        }
+        if (snap.curriculumState) {
+          setCurriculumState(snap.curriculumState);
         }
       })
       .catch((err) => {
@@ -225,7 +313,7 @@ export function App() {
       });
 
     const unsubscribeRealtime = academyService.subscribeAllRealtime({
-      onStudents: (rows) => !cancelled && setStudents(rows),
+      onStudents: (rows) => !cancelled && rows.length > 0 && setStudents(rows),
       onStudentPhotos: (map) => !cancelled && setStudentPhotos(map),
       onEvaluations: (rows) => !cancelled && setEvaluations(rows),
       onDocuments: (rows) => !cancelled && setDocuments(rows),
@@ -242,8 +330,50 @@ export function App() {
         if (settings.visibleReportParams) {
           setVisibleReportParams(settings.visibleReportParams);
         }
+        if (settings.customReportParams) {
+          setCustomReportParams(settings.customReportParams);
+        }
+        if (settings.customParamScoresMap) {
+          setEvaluations((prev) =>
+            applyCustomScoresToEvaluations(prev, settings.customParamScoresMap || {})
+          );
+        }
         if (settings.waAutoConfig) {
           setWaAutoConfig(settings.waAutoConfig);
+        }
+        if (settings.dispensationState) {
+          setDispensationState(settings.dispensationState);
+        }
+        if (settings.curriculumState) {
+          setCurriculumState(settings.curriculumState);
+        }
+        if (
+          settings.birthDatesMap ||
+          settings.kuManualMap ||
+          settings.studentExtraMetaMap
+        ) {
+          setStudents((prev) =>
+            applyMetaToStudents(
+              prev,
+              settings.birthDatesMap || {},
+              settings.kuManualMap || {},
+              settings.studentExtraMetaMap || {}
+            )
+          );
+        }
+        if (settings.birthDatesMap) {
+          setCoachProfiles((prev) =>
+            applyMetaToCoaches(prev, settings.birthDatesMap || {})
+          );
+        }
+        if (settings.birthDatesMap || settings.personnelPhonesMap) {
+          setPersonnel((prev) =>
+            applyMetaToPersonnel(
+              prev,
+              settings.birthDatesMap || {},
+              settings.personnelPhonesMap || {}
+            )
+          );
         }
       },
     });
@@ -329,6 +459,9 @@ export function App() {
       setFocusYear(intent.tahunAjaran);
       setFocusQuarter(intent.quarter);
       setFocusGalleryTab(intent.galleryTab);
+      setFocusCurriculumGroup(intent.curriculumGroup);
+      setFocusCurriculumTab(intent.curriculumTab);
+      setFocusScheduleId(intent.scheduleId);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [role, handleLockedMenuClick]
@@ -345,6 +478,10 @@ export function App() {
       }
       return [...prev, evaluation];
     });
+    academyService.saveEvaluationCustomScores(
+      evaluation.unique_key,
+      evaluation.custom_scores
+    );
     void academyService.upsertEvaluations([evaluation]);
     if (evaluation.tinggi_cm > 0 || evaluation.berat_kg > 0) {
       setStudents((prev) => {
@@ -367,12 +504,40 @@ export function App() {
   }, []);
 
   const handleAddStudent = useCallback((student: Student) => {
-    setStudents((prev) => [student, ...prev]);
+    setStudents((prev) => [...prev, student]);
+    academyService.saveBirthDatesMetaBulk({
+      [`stu:${student.nomor_id}`]: student.tanggal_lahir,
+    });
+    academyService.saveKuManualMetaBulk({
+      [student.nomor_id]: student.ku_manual,
+    });
+    academyService.saveStudentExtraMetaBulk({
+      [student.nomor_id]: {
+        no_urut: student.no_urut,
+        kelas: student.kelas,
+        nama_jersey: student.nama_jersey,
+        size_jersey: student.size_jersey,
+      },
+    });
     void academyService.upsertStudents([student]);
   }, []);
 
   const handleUpdateStudent = useCallback((student: Student) => {
     setStudents((prev) => prev.map((s) => (s.id === student.id ? student : s)));
+    academyService.saveBirthDatesMetaBulk({
+      [`stu:${student.nomor_id}`]: student.tanggal_lahir,
+    });
+    academyService.saveKuManualMetaBulk({
+      [student.nomor_id]: student.ku_manual,
+    });
+    academyService.saveStudentExtraMetaBulk({
+      [student.nomor_id]: {
+        no_urut: student.no_urut,
+        kelas: student.kelas,
+        nama_jersey: student.nama_jersey,
+        size_jersey: student.size_jersey,
+      },
+    });
     void academyService.upsertStudents([student]);
   }, []);
 
@@ -406,27 +571,73 @@ export function App() {
       const map = new Map<string, Student>();
       prev.forEach((s) => map.set(s.nomor_id, s));
       const normalizedToSync: Student[] = [];
+      const birthMeta: Record<string, string | undefined> = {};
+      const kuManualMeta: Record<string, string | undefined> = {};
+      const extraMeta: Record<string, StudentExtraMeta> = {};
+
       imported.forEach((s) => {
         const existing = map.get(s.nomor_id);
-        const merged = existing ? { ...s, id: existing.id } : s;
+        const merged: Student = existing
+          ? {
+              ...existing,
+              ...s,
+              id: existing.id,
+              no_urut: s.no_urut ?? existing.no_urut,
+              tanggal_lahir: s.tanggal_lahir ?? existing.tanggal_lahir,
+              ku_manual: s.ku_manual ?? existing.ku_manual,
+              kelas: s.kelas !== undefined ? s.kelas : existing.kelas,
+              nama_jersey:
+                s.nama_jersey !== undefined ? s.nama_jersey : existing.nama_jersey,
+              size_jersey:
+                s.size_jersey !== undefined ? s.size_jersey : existing.size_jersey,
+            }
+          : s;
         map.set(s.nomor_id, merged);
         normalizedToSync.push(merged);
+        if (merged.tanggal_lahir) {
+          birthMeta[`stu:${merged.nomor_id}`] = merged.tanggal_lahir;
+        }
+        if (merged.ku_manual !== undefined) {
+          kuManualMeta[merged.nomor_id] = merged.ku_manual;
+        }
+        extraMeta[merged.nomor_id] = {
+          no_urut: merged.no_urut,
+          kelas: merged.kelas,
+          nama_jersey: merged.nama_jersey,
+          size_jersey: merged.size_jersey,
+        };
       });
+
+      if (Object.keys(birthMeta).length > 0) {
+        academyService.saveBirthDatesMetaBulk(birthMeta);
+      }
+      if (Object.keys(kuManualMeta).length > 0) {
+        academyService.saveKuManualMetaBulk(kuManualMeta);
+      }
+      if (Object.keys(extraMeta).length > 0) {
+        academyService.saveStudentExtraMetaBulk(extraMeta);
+      }
       if (normalizedToSync.length > 0) {
         void academyService.upsertStudents(normalizedToSync);
       }
-      return Array.from(map.values());
+      return Array.from(map.values()).sort(
+        (a, b) => (a.no_urut ?? 999999) - (b.no_urut ?? 999999)
+      );
     });
   }, []);
 
   const handleSyncAutoKu = useCallback(() => {
-    const curYear = getCurrentYearWib();
+    const now = new Date();
     setStudents((prev) => {
       const changed: Student[] = [];
       const next = prev.map((s) => {
-        if (!s.tahun_kelahiran || s.tahun_kelahiran < 1990) return s;
-        const nextAge = computeAge(s.tahun_kelahiran, curYear);
-        const nextKu = getAutoKU(s.tahun_kelahiran, s.gender, curYear);
+        const nextAge = calculateAgeOnDate(s.tanggal_lahir, now, s.tahun_kelahiran);
+        if (nextAge === null) {
+          return s;
+        }
+        const nextKu = s.ku_manual?.trim()
+          ? s.kelompok
+          : getAutoKUFromBirthDate(s.tanggal_lahir, s.gender, s.tahun_kelahiran, now);
         if (s.kelompok !== nextKu || s.umur !== nextAge) {
           const updated = { ...s, umur: nextAge, kelompok: nextKu };
           changed.push(updated);
@@ -477,6 +688,19 @@ export function App() {
 
   const handleAddPersonnel = useCallback((person: Personnel) => {
     setPersonnel((prev) => [person, ...prev]);
+    academyService.saveBirthDatesMetaBulk({
+      [`per:${person.id}`]: person.tanggal_lahir,
+    });
+    academyService.savePersonnelPhoneMeta(person.id, person.no_telepon);
+    void academyService.upsertPersonnel(person);
+  }, []);
+
+  const handleUpdatePersonnel = useCallback((person: Personnel) => {
+    setPersonnel((prev) => prev.map((p) => (p.id === person.id ? person : p)));
+    academyService.saveBirthDatesMetaBulk({
+      [`per:${person.id}`]: person.tanggal_lahir,
+    });
+    academyService.savePersonnelPhoneMeta(person.id, person.no_telepon);
     void academyService.upsertPersonnel(person);
   }, []);
 
@@ -515,8 +739,33 @@ export function App() {
   }, []);
 
   const handleAddAttendanceLog = useCallback((log: AttendanceLog) => {
-    setAttendanceLogs((prev) => [log, ...prev]);
+    setAttendanceLogs((prev) => {
+      const existingIdx = prev.findIndex(
+        (l) =>
+          l.id === log.id ||
+          (l.nomor_id === log.nomor_id && l.tanggal === log.tanggal)
+      );
+      if (existingIdx >= 0) {
+        const next = [...prev];
+        next[existingIdx] = log;
+        return next;
+      }
+      return [log, ...prev];
+    });
     void academyService.upsertAttendanceLog(log);
+  }, []);
+
+  const handleAddAttendanceLogsBulk = useCallback((newLogs: AttendanceLog[]) => {
+    if (newLogs.length === 0) return;
+    setAttendanceLogs((prev) => {
+      const incomingByKey = new Map<string, AttendanceLog>();
+      newLogs.forEach((l) => incomingByKey.set(`${l.nomor_id}__${l.tanggal}`, l));
+      const remaining = prev.filter(
+        (l) => !incomingByKey.has(`${l.nomor_id}__${l.tanggal}`)
+      );
+      return [...newLogs, ...remaining];
+    });
+    void academyService.upsertAttendanceLogs(newLogs);
   }, []);
 
   const handleDeleteAttendanceLog = useCallback((id: string) => {
@@ -526,6 +775,9 @@ export function App() {
 
   const handleUpdateCoachProfile = useCallback((coach: CoachProfile) => {
     setCoachProfiles((prev) => prev.map((c) => (c.id === coach.id ? coach : c)));
+    academyService.saveBirthDatesMetaBulk({
+      [`coach:${coach.id}`]: coach.tanggal_lahir,
+    });
     void academyService.upsertCoachProfiles([coach]);
   }, []);
 
@@ -552,6 +804,11 @@ export function App() {
     void academyService.upsertCoachPayrollRecords([record]);
   }, []);
 
+  const handleDeleteCoachPayroll = useCallback((id: string) => {
+    setCoachPayroll((prev) => prev.filter((r) => r.id !== id));
+    void academyService.deleteCoachPayrollRecord(id);
+  }, []);
+
   const handleBulkImportCoachPayroll = useCallback(
     (updatedCoaches: CoachProfile[], updatedRecords: CoachPayrollRecord[]) => {
       setCoachProfiles(updatedCoaches);
@@ -572,9 +829,115 @@ export function App() {
     void academyService.upsertAppSetting('visible_report_params', params);
   }, []);
 
+  const handleChangeCustomReportParams = useCallback(
+    (params: CustomReportParameter[]) => {
+      setCustomReportParams(params);
+      void academyService.upsertAppSetting('custom_report_params', params);
+    },
+    []
+  );
+
   const handleUpdateWaAutoConfig = useCallback((config: WaAutoConfig) => {
     setWaAutoConfig(config);
     void academyService.upsertAppSetting('wa_auto_config', config);
+  }, []);
+
+  const handleSaveDispensationLetter = useCallback(
+    (letter: DispensationLetter, isNew: boolean) => {
+      setDispensationState((prev) => {
+        const nextLetters = isNew
+          ? [letter, ...prev.letters]
+          : prev.letters.map((item) => (item.id === letter.id ? letter : item));
+        const nextLastSeq = Math.max(prev.lastSeq, letter.nomor_urut, 151);
+        const nextState: DispensationStoreState = {
+          lastSeq: nextLastSeq,
+          letters: nextLetters,
+        };
+        void academyService.upsertAppSetting('dispensation_letters_state', nextState);
+        return nextState;
+      });
+    },
+    []
+  );
+
+  const handleDeleteDispensationLetter = useCallback((id: string) => {
+    setDispensationState((prev) => {
+      const nextState: DispensationStoreState = {
+        lastSeq: prev.lastSeq,
+        letters: prev.letters.filter((item) => item.id !== id),
+      };
+      void academyService.upsertAppSetting('dispensation_letters_state', nextState);
+      return nextState;
+    });
+  }, []);
+
+  const handleSaveMonthlyCurriculum = useCallback((plan: MonthlyCurriculumPlan) => {
+    setCurriculumState((prev) => {
+      const exists = prev.monthly.some((m) => m.id === plan.id);
+      const nextMonthly = exists
+        ? prev.monthly.map((m) => (m.id === plan.id ? plan : m))
+        : [plan, ...prev.monthly];
+      const nextState: CurriculumStoreState = { ...prev, monthly: nextMonthly };
+      void academyService.upsertAppSetting('training_curriculum_state', nextState);
+      return nextState;
+    });
+  }, []);
+
+  const handleDeleteMonthlyCurriculum = useCallback((id: string) => {
+    setCurriculumState((prev) => {
+      const nextState: CurriculumStoreState = {
+        ...prev,
+        monthly: prev.monthly.filter((m) => m.id !== id),
+      };
+      void academyService.upsertAppSetting('training_curriculum_state', nextState);
+      return nextState;
+    });
+  }, []);
+
+  const handleSaveWeeklyCurriculum = useCallback((plan: WeeklyCurriculumPlan) => {
+    setCurriculumState((prev) => {
+      const exists = prev.weekly.some((w) => w.id === plan.id);
+      const nextWeekly = exists
+        ? prev.weekly.map((w) => (w.id === plan.id ? plan : w))
+        : [plan, ...prev.weekly];
+      const nextState: CurriculumStoreState = { ...prev, weekly: nextWeekly };
+      void academyService.upsertAppSetting('training_curriculum_state', nextState);
+      return nextState;
+    });
+  }, []);
+
+  const handleDeleteWeeklyCurriculum = useCallback((id: string) => {
+    setCurriculumState((prev) => {
+      const nextState: CurriculumStoreState = {
+        ...prev,
+        weekly: prev.weekly.filter((w) => w.id !== id),
+      };
+      void academyService.upsertAppSetting('training_curriculum_state', nextState);
+      return nextState;
+    });
+  }, []);
+
+  const handleSaveSessionCurriculum = useCallback((plan: SessionCurriculumPlan) => {
+    setCurriculumState((prev) => {
+      const exists = prev.sessions.some((s) => s.id === plan.id);
+      const nextSessions = exists
+        ? prev.sessions.map((s) => (s.id === plan.id ? plan : s))
+        : [plan, ...prev.sessions];
+      const nextState: CurriculumStoreState = { ...prev, sessions: nextSessions };
+      void academyService.upsertAppSetting('training_curriculum_state', nextState);
+      return nextState;
+    });
+  }, []);
+
+  const handleDeleteSessionCurriculum = useCallback((id: string) => {
+    setCurriculumState((prev) => {
+      const nextState: CurriculumStoreState = {
+        ...prev,
+        sessions: prev.sessions.filter((s) => s.id !== id),
+      };
+      void academyService.upsertAppSetting('training_curriculum_state', nextState);
+      return nextState;
+    });
   }, []);
 
   const meta = PAGE_META[activePage];
@@ -682,6 +1045,7 @@ export function App() {
               media={media}
               schedules={schedules}
               coachProfiles={coachProfiles}
+              personnel={personnel}
               role={role}
               onNavigate={handleNavigate}
               onOpenLogin={() => openLoginModal()}
@@ -694,7 +1058,9 @@ export function App() {
               evaluations={evaluations}
               coachName={coachName}
               visibleReportParams={visibleReportParams}
+              customReportParams={customReportParams}
               onChangeVisibleReportParams={handleChangeVisibleReportParams}
+              onChangeCustomReportParams={handleChangeCustomReportParams}
               onCoachNameChange={setCoachName}
               onSaveEvaluation={handleSaveEvaluation}
               onNavigate={handleNavigate}
@@ -728,6 +1094,7 @@ export function App() {
             canRoleAccessPage(role, 'barcode-attendance') && (
               <BarcodeAttendancePage
                 students={students}
+                studentPhotos={studentPhotos}
                 logs={attendanceLogs}
                 schedules={schedules}
                 recorderName={
@@ -736,6 +1103,7 @@ export function App() {
                     : authSession.personnel?.nama || coachName || 'Coach'
                 }
                 onAddLog={handleAddAttendanceLog}
+                onBulkAddLogs={handleAddAttendanceLogsBulk}
                 onDeleteLog={handleDeleteAttendanceLog}
                 onNotify={notify}
               />
@@ -784,6 +1152,7 @@ export function App() {
               payrollRecords={coachPayroll}
               onUpdateCoachProfile={handleUpdateCoachProfile}
               onUpsertPayroll={handleUpsertCoachPayroll}
+              onDeletePayroll={handleDeleteCoachPayroll}
               onBulkImportPayroll={handleBulkImportCoachPayroll}
               onNotify={notify}
             />
@@ -832,6 +1201,18 @@ export function App() {
             />
           )}
 
+          {activePage === 'dispensation' &&
+            canRoleAccessPage(role, 'dispensation') && (
+              <DispensationPage
+                students={students}
+                store={dispensationState}
+                actorName={authSession.personnel?.nama || role}
+                onSaveLetter={handleSaveDispensationLetter}
+                onDeleteLetter={handleDeleteDispensationLetter}
+                onNotify={notify}
+              />
+            )}
+
           {activePage === 'report-card' && canRoleAccessPage(role, 'report-card') && (
             <ReportCardPage
               students={students}
@@ -840,7 +1221,9 @@ export function App() {
               attendanceLogs={attendanceLogs}
               role={role}
               visibleReportParams={visibleReportParams}
+              customReportParams={customReportParams}
               onChangeVisibleReportParams={handleChangeVisibleReportParams}
+              onChangeCustomReportParams={handleChangeCustomReportParams}
               onNavigate={handleNavigate}
               onNotify={notify}
               initialStudentId={focusStudentId}
@@ -854,6 +1237,7 @@ export function App() {
               media={media}
               schedules={schedules}
               coachProfiles={coachProfiles}
+              curriculum={curriculumState}
               role={role}
               coachName={coachName}
               initialTab={focusGalleryTab}
@@ -862,6 +1246,27 @@ export function App() {
               onAddSchedule={handleAddSchedule}
               onUpdateSchedule={handleUpdateSchedule}
               onDeleteSchedule={handleDeleteSchedule}
+              onNavigate={handleNavigate}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'curriculum' && canRoleAccessPage(role, 'curriculum') && (
+            <CurriculumPage
+              curriculum={curriculumState}
+              schedules={schedules}
+              role={role}
+              actorName={authSession.personnel?.nama || role}
+              initialGroup={focusCurriculumGroup}
+              initialTab={focusCurriculumTab}
+              initialScheduleId={focusScheduleId}
+              onSaveMonthly={handleSaveMonthlyCurriculum}
+              onDeleteMonthly={handleDeleteMonthlyCurriculum}
+              onSaveWeekly={handleSaveWeeklyCurriculum}
+              onDeleteWeekly={handleDeleteWeeklyCurriculum}
+              onSaveSession={handleSaveSessionCurriculum}
+              onDeleteSession={handleDeleteSessionCurriculum}
+              onNavigate={handleNavigate}
               onNotify={notify}
             />
           )}
@@ -871,6 +1276,8 @@ export function App() {
               <CoachSchedulePage
                 schedules={schedules}
                 personnel={personnel}
+                curriculum={curriculumState}
+                onNavigate={handleNavigate}
                 onNotify={notify}
               />
             )}
@@ -897,6 +1304,7 @@ export function App() {
               personnel={personnel}
               activePersonnelId={authSession.personnel?.id || null}
               onAddPersonnel={handleAddPersonnel}
+              onUpdatePersonnel={handleUpdatePersonnel}
               onDeletePersonnel={handleDeletePersonnel}
               onLoginAsPersonnel={handleLoginSuccess}
               onNotify={notify}

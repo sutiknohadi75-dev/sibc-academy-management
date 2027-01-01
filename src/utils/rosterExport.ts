@@ -368,9 +368,12 @@ export function downloadRosterExcel(config: RosterExportConfig): string {
   const sheetRows = config.rows.map((row) => {
     const base: Record<string, string | number> = {
       Rank: row.rank,
-      'Nomor ID': row.student.nomor_id,
-      'No. Punggung': `#${row.student.nomor_punggung}`,
-      'Nama Atlet': row.student.nama,
+      'No Induk': row.student.nomor_id,
+      'No Jersey': row.student.nomor_punggung ? `#${row.student.nomor_punggung}` : '-',
+      'Nama Lengkap': row.student.nama,
+      Kelas: row.student.kelas || '-',
+      'Nama Jersey': row.student.nama_jersey || '-',
+      'Size Jersey': row.student.size_jersey || '-',
       'Kelompok Umur': row.student.kelompok,
       Posisi: row.student.posisi || '-',
       'Tinggi (cm)': row.student.tinggi_cm ?? '-',

@@ -12,9 +12,11 @@ import {
 import { SKILL_CATEGORY_IMAGES } from '../data/seedData';
 import type {
   AttendanceLog,
+  CustomReportParameter,
   Evaluation,
   NavigationIntent,
   Quarter,
+  SkillCategoryId,
   SkillParamKey,
   Student,
   StudentPhotoMap,
@@ -25,10 +27,12 @@ import {
   calculateBMI,
   DEFAULT_ACADEMIC_YEAR,
   DEFAULT_QUARTER,
+  formatBirthDateDisplay,
+  formatDynamicAge,
   formatIndonesianDate,
   getAttendancePercent,
   getAverageLevel,
-  getCategoryAverage,
+  getEffectiveKuInfo,
   getLevelStyle,
   getScoreLevel,
   getSemesterFromQuarter,
@@ -48,7 +52,9 @@ interface ReportCardPageProps {
   attendanceLogs: AttendanceLog[];
   role: UserRole;
   visibleReportParams: SkillParamKey[];
+  customReportParams: CustomReportParameter[];
   onChangeVisibleReportParams: (params: SkillParamKey[]) => void;
+  onChangeCustomReportParams: (params: CustomReportParameter[]) => void;
   onNavigate: (intent: NavigationIntent) => void;
   onNotify?: (text: string, type: 'success' | 'error') => void;
   initialStudentId?: string;
@@ -56,16 +62,47 @@ interface ReportCardPageProps {
   initialQuarter?: Quarter;
 }
 
-const CATEGORY_CARTOON_MAP: Record<
-  'PASS' | 'DRIBBLE' | 'SHOOT' | 'ABILITY' | 'MENTALITY',
-  string
-> = {
+const CATEGORY_CARTOON_MAP: Record<SkillCategoryId, string> = {
   PASS: SKILL_CATEGORY_IMAGES.passing,
   DRIBBLE: SKILL_CATEGORY_IMAGES.dribbling,
   SHOOT: SKILL_CATEGORY_IMAGES.shooting,
   ABILITY: SKILL_CATEGORY_IMAGES.ability,
   MENTALITY: SKILL_CATEGORY_IMAGES.mentality,
+  CUSTOM: SKILL_CATEGORY_IMAGES.ability,
 };
+
+interface UnifiedReportParamItem {
+  id: string;
+  shortLabel: string;
+  isCustom: boolean;
+  builtInKey?: SkillParamKey;
+}
+
+interface UnifiedReportCategory {
+  id: SkillCategoryId;
+  label: string;
+  params: UnifiedReportParamItem[];
+}
+
+function getUnifiedParamScore(
+  ev: Evaluation | undefined,
+  param: UnifiedReportParamItem
+): number {
+  if (!ev) return 0;
+  if (param.isCustom) {
+    return Number(ev.custom_scores?.[param.id] ?? 0) || 0;
+  }
+  return param.builtInKey ? Number(ev[param.builtInKey] || 0) : 0;
+}
+
+function getUnifiedCategoryAvg(
+  ev: Evaluation,
+  params: UnifiedReportParamItem[]
+): number {
+  if (params.length === 0) return 0;
+  const total = params.reduce((sum, p) => sum + getUnifiedParamScore(ev, p), 0);
+  return total / params.length;
+}
 
 const CategorySparkline: React.FC<{
   values: (number | null)[];
@@ -186,7 +223,9 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
   attendanceLogs,
   role,
   visibleReportParams,
+  customReportParams,
   onChangeVisibleReportParams,
+  onChangeCustomReportParams,
   onNavigate,
   onNotify,
   initialStudentId,
@@ -248,38 +287,78 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
       .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
   }, [student, attendanceLogs]);
 
-  // Filtered categories based on visibleReportParams
+  // Filtered categories based on visibleReportParams + visible customReportParams
   const activeParamSet = useMemo(
-    () =>
-      new Set(
-        visibleReportParams.length > 0 ? visibleReportParams : ALL_SKILL_PARAM_KEYS
-      ),
+    () => new Set(visibleReportParams),
     [visibleReportParams]
   );
 
-  const visibleCategories = useMemo(
-    () =>
-      SKILL_CATEGORIES.map((cat) => ({
-        ...cat,
-        params: cat.params.filter((p) => activeParamSet.has(p.key)),
-      })).filter((cat) => cat.params.length > 0),
-    [activeParamSet]
+  const visibleCustomCount = useMemo(
+    () => customReportParams.filter((cp) => cp.visible).length,
+    [customReportParams]
   );
 
-  const visibleKeys = useMemo(
-    () => visibleCategories.flatMap((c) => c.params.map((p) => p.key)),
+  const visibleCategories = useMemo<UnifiedReportCategory[]>(() => {
+    const builtInGroups: UnifiedReportCategory[] = SKILL_CATEGORIES.map((cat) => {
+      const builtInItems: UnifiedReportParamItem[] = cat.params
+        .filter((p) => activeParamSet.has(p.key))
+        .map((p) => ({
+          id: p.key,
+          shortLabel: p.shortLabel,
+          isCustom: false,
+          builtInKey: p.key,
+        }));
+      const customItems: UnifiedReportParamItem[] = customReportParams
+        .filter((cp) => cp.visible && cp.category === cat.id)
+        .map((cp) => ({
+          id: cp.id,
+          shortLabel: cp.shortLabel,
+          isCustom: true,
+        }));
+      return {
+        id: cat.id,
+        label: cat.label,
+        params: [...builtInItems, ...customItems],
+      };
+    }).filter((cat) => cat.params.length > 0);
+
+    const standaloneCustom: UnifiedReportParamItem[] = customReportParams
+      .filter((cp) => cp.visible && cp.category === 'CUSTOM')
+      .map((cp) => ({
+        id: cp.id,
+        shortLabel: cp.shortLabel,
+        isCustom: true,
+      }));
+
+    if (standaloneCustom.length > 0) {
+      builtInGroups.push({
+        id: 'CUSTOM',
+        label: 'TAMBAHAN',
+        params: standaloneCustom,
+      });
+    }
+
+    return builtInGroups;
+  }, [activeParamSet, customReportParams]);
+
+  const visibleItems = useMemo(
+    () => visibleCategories.flatMap((c) => c.params),
     [visibleCategories]
   );
 
-  const maxVisiblePoints = visibleKeys.length * 10;
+  const totalParamCatalogCount = ALL_SKILL_PARAM_KEYS.length + customReportParams.length;
+  const maxVisiblePoints = visibleItems.length * 10;
   const totalVisiblePoints = useMemo(() => {
     if (!currentEval) return 0;
-    return visibleKeys.reduce((sum, key) => sum + Number(currentEval[key] || 0), 0);
-  }, [currentEval, visibleKeys]);
+    return visibleItems.reduce(
+      (sum, item) => sum + getUnifiedParamScore(currentEval, item),
+      0
+    );
+  }, [currentEval, visibleItems]);
 
   const avgScore =
-    currentEval && visibleKeys.length > 0
-      ? totalVisiblePoints / visibleKeys.length
+    currentEval && visibleItems.length > 0
+      ? totalVisiblePoints / visibleItems.length
       : 0;
   const overallLevel = currentEval ? getAverageLevel(avgScore) : 'BEGINNER';
   const overallStyle = getLevelStyle(overallLevel);
@@ -299,11 +378,22 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
   const toggleParam = (key: SkillParamKey) => {
     const exists = activeParamSet.has(key);
     if (exists) {
-      if (activeParamSet.size <= 1) return;
+      if (activeParamSet.size + visibleCustomCount <= 1) return;
       onChangeVisibleReportParams(visibleReportParams.filter((k) => k !== key));
     } else {
       onChangeVisibleReportParams([...visibleReportParams, key]);
     }
+  };
+
+  const toggleCustomParam = (paramId: string) => {
+    const target = customReportParams.find((p) => p.id === paramId);
+    if (!target) return;
+    if (target.visible && activeParamSet.size + visibleCustomCount <= 1) return;
+    onChangeCustomReportParams(
+      customReportParams.map((p) =>
+        p.id === paramId ? { ...p, visible: !p.visible } : p
+      )
+    );
   };
 
   // Public role gate: require student ID or camera barcode scan first
@@ -332,6 +422,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
         currentEval,
         quarterEvals,
         visibleReportParams,
+        customReportParams,
         permitLogs: studentPermitLogs,
       });
       onNotify?.(`Berhasil mengunduh Raport PDF: ${filename}`, 'success');
@@ -434,7 +525,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-[#142157] hover:bg-slate-50 whitespace-nowrap"
               >
                 <Eye className="w-4 h-4 text-[#C8232C]" />
-                Parameter ({visibleKeys.length}/15)
+                Parameter ({visibleItems.length}/{totalParamCatalogCount})
                 {paramPickerOpen ? (
                   <ChevronUp className="w-3.5 h-3.5" />
                 ) : (
@@ -477,48 +568,97 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
         {/* Printable Parameter Selector Drawer */}
         {!isPublic && paramPickerOpen && (
           <div className="pt-3 border-t border-slate-100 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-bold text-[#142157]">
                 Pilih Parameter Keterampilan yang Ditampilkan & Dicetak:
               </p>
               <button
                 type="button"
-                onClick={() => onChangeVisibleReportParams([...ALL_SKILL_PARAM_KEYS])}
+                onClick={() => {
+                  onChangeVisibleReportParams([...ALL_SKILL_PARAM_KEYS]);
+                  if (customReportParams.length > 0) {
+                    onChangeCustomReportParams(
+                      customReportParams.map((p) => ({ ...p, visible: true }))
+                    );
+                  }
+                }}
                 className="inline-flex items-center gap-1 text-xs font-bold text-[#C8232C] hover:underline"
               >
                 <RotateCcw className="w-3 h-3" />
-                Tampilkan Semua (15)
+                Tampilkan Semua ({totalParamCatalogCount})
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              {SKILL_CATEGORIES.map((cat) => (
-                <div
-                  key={`rp-pick-${cat.id}`}
-                  className="rounded-xl p-2.5 bg-slate-50 border border-slate-200 space-y-1.5"
-                >
-                  <p className="text-[10px] font-extrabold text-[#142157] tracking-wider">
-                    {cat.label}
-                  </p>
-                  {cat.params.map((p) => {
-                    const checked = activeParamSet.has(p.key);
-                    return (
+              {SKILL_CATEGORIES.map((cat) => {
+                const catCustom = customReportParams.filter((p) => p.category === cat.id);
+                return (
+                  <div
+                    key={`rp-pick-${cat.id}`}
+                    className="rounded-xl p-2.5 bg-slate-50 border border-slate-200 space-y-1.5"
+                  >
+                    <p className="text-[10px] font-extrabold text-[#142157] tracking-wider">
+                      {cat.label}
+                    </p>
+                    {cat.params.map((p) => {
+                      const checked = activeParamSet.has(p.key);
+                      return (
+                        <label
+                          key={p.key}
+                          className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleParam(p.key)}
+                            className="rounded border-slate-300 text-[#C8232C] focus:ring-[#C8232C]"
+                          />
+                          <span>{p.shortLabel}</span>
+                        </label>
+                      );
+                    })}
+                    {catCustom.map((cp) => (
                       <label
-                        key={p.key}
-                        className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer"
+                        key={cp.id}
+                        className="flex items-center gap-1.5 text-xs text-[#142157] font-semibold cursor-pointer"
                       >
                         <input
                           type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleParam(p.key)}
+                          checked={cp.visible}
+                          onChange={() => toggleCustomParam(cp.id)}
                           className="rounded border-slate-300 text-[#C8232C] focus:ring-[#C8232C]"
                         />
-                        <span>{p.shortLabel}</span>
+                        <span className="truncate">{cp.shortLabel}</span>
                       </label>
-                    );
-                  })}
-                </div>
-              ))}
+                    ))}
+                  </div>
+                );
+              })}
             </div>
+            {customReportParams.some((p) => p.category === 'CUSTOM') && (
+              <div className="rounded-xl p-2.5 bg-slate-50 border border-slate-200 space-y-1.5">
+                <p className="text-[10px] font-extrabold text-[#142157] tracking-wider">
+                  PARAMETER TAMBAHAN (MANUAL)
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  {customReportParams
+                    .filter((p) => p.category === 'CUSTOM')
+                    .map((cp) => (
+                      <label
+                        key={cp.id}
+                        className="inline-flex items-center gap-1.5 text-xs text-[#142157] font-semibold cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={cp.visible}
+                          onChange={() => toggleCustomParam(cp.id)}
+                          className="rounded border-slate-300 text-[#C8232C] focus:ring-[#C8232C]"
+                        />
+                        <span>{cp.shortLabel}</span>
+                      </label>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -579,7 +719,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center border border-slate-200 rounded-xl p-3.5 bg-slate-50/70">
               <div className="sm:col-span-8 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
                 <div>
-                  <p className="text-[10px] text-slate-500">Nomor ID</p>
+                  <p className="text-[10px] text-slate-500">No Induk</p>
                   <p className="font-mono font-bold text-slate-900 tabular-nums">
                     {student.nomor_id}
                   </p>
@@ -589,16 +729,43 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                   <p className="font-bold text-slate-900">{student.nama}</p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-500">No. Punggung / Umur</p>
+                  <p className="text-[10px] text-slate-500">Jersey / Umur</p>
                   <p className="font-semibold text-slate-800 tabular-nums">
-                    #{student.nomor_punggung} · {student.umur} th ({student.tahun_kelahiran})
+                    {student.nomor_punggung ? `#${student.nomor_punggung}` : '-'}
+                    {student.nama_jersey ? ` ${student.nama_jersey}` : ''}
+                    {student.size_jersey ? ` (${student.size_jersey})` : ''} ·{' '}
+                    {formatDynamicAge(
+                      student.tanggal_lahir,
+                      new Date(),
+                      '-',
+                      student.tahun_kelahiran
+                    )}{' '}
+                    (
+                    {student.tanggal_lahir
+                      ? formatBirthDateDisplay(student.tanggal_lahir)
+                      : student.tahun_kelahiran > 1920
+                        ? `Th. ${student.tahun_kelahiran}`
+                        : 'Belum diatur'}
+                    )
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-500">Kelompok (KU)</p>
-                  <p className="font-bold text-[#C8232C]">
-                    {student.kelompok} ({student.gender})
-                  </p>
+                  <p className="text-[10px] text-slate-500">Kelas / Kelompok (KU)</p>
+                  {(() => {
+                    const kuInfo = getEffectiveKuInfo(student);
+                    return (
+                      <p className="font-bold text-[#C8232C]">
+                        {student.kelas ? `${student.kelas} · ` : ''}
+                        {student.kelompok} ({student.gender})
+                        {kuInfo.effectiveKu !== '-' && (
+                          <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-blue-50 text-[#142157] border border-blue-200 text-[10px] font-bold align-middle">
+                            {kuInfo.effectiveKu}
+                            {kuInfo.isManualOverride ? ' · Manual' : ''}
+                          </span>
+                        )}
+                      </p>
+                    );
+                  })()}
                 </div>
                 <div>
                   <p className="text-[10px] text-slate-500">Posisi Pemain</p>
@@ -692,17 +859,17 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                 <tbody>
                   {visibleCategories.map((category) => {
                     const sparkValues = quarterEvals.map((ev) =>
-                      ev ? getCategoryAverage(ev, category.id) : null
+                      ev ? getUnifiedCategoryAvg(ev, category.params) : null
                     );
                     const cartoonImg = CATEGORY_CARTOON_MAP[category.id];
                     return category.params.map((param, pIdx) => {
-                      const score = currentEval ? currentEval[param.key] : 0;
+                      const score = getUnifiedParamScore(currentEval, param);
                       const level = getScoreLevel(score);
                       const style = getLevelStyle(level);
                       const pct = Math.max(0, Math.min(100, score * 10));
                       return (
                         <tr
-                          key={param.key}
+                          key={param.id}
                           className={`border-b border-slate-200 ${
                             pIdx === 0 ? 'border-t border-t-slate-300' : ''
                           }`}
@@ -799,7 +966,7 @@ export const ReportCardPage: React.FC<ReportCardPageProps> = ({
                         </span>
                         {currentEval && (
                           <span className="font-mono text-[11px] text-slate-300 tabular-nums">
-                            Rata-rata: {avgScore.toFixed(2)} / 10.00 ({visibleKeys.length}{' '}
+                            Rata-rata: {avgScore.toFixed(2)} / 10.00 ({visibleItems.length}{' '}
                             parameter)
                           </span>
                         )}

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Calendar,
   CalendarClock,
   Check,
@@ -30,11 +31,13 @@ import {
 } from 'lucide-react';
 import type {
   CoachProfile,
+  CurriculumStoreState,
   DayOfWeek,
   EventCategory,
   GalleryTab,
   MediaItem,
   MediaType,
+  NavigationIntent,
   ScheduleCycleMode,
   TrainingSchedule,
   UserRole,
@@ -62,7 +65,12 @@ import {
   isSafeMediaUrl,
   LOCAL_VIDEO_MAX_BYTES,
 } from '../utils/media';
-import { getTodayWibIsoDate } from '../utils/wibTime';
+import { findCurriculumForSchedule } from '../utils/curriculumHelpers';
+import {
+  getCurrentMonthWib,
+  getCurrentYearWib,
+  getTodayWibIsoDate,
+} from '../utils/wibTime';
 import { MediaRenderer } from './MediaRenderer';
 import { MediaZoomLightbox } from './MediaZoomLightbox';
 
@@ -70,6 +78,7 @@ interface GallerySchedulePageProps {
   media: MediaItem[];
   schedules: TrainingSchedule[];
   coachProfiles: CoachProfile[];
+  curriculum?: CurriculumStoreState;
   role: UserRole;
   coachName: string;
   initialTab?: GalleryTab;
@@ -78,6 +87,7 @@ interface GallerySchedulePageProps {
   onAddSchedule: (schedule: TrainingSchedule) => void;
   onUpdateSchedule: (schedule: TrainingSchedule) => void;
   onDeleteSchedule: (id: string) => void;
+  onNavigate?: (intent: NavigationIntent) => void;
   onNotify: (text: string, type: 'success' | 'error') => void;
 }
 
@@ -107,6 +117,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
   media,
   schedules,
   coachProfiles,
+  curriculum,
   role,
   coachName,
   initialTab,
@@ -115,9 +126,12 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
   onAddSchedule,
   onUpdateSchedule,
   onDeleteSchedule,
+  onNavigate,
   onNotify,
 }) => {
   const [tab, setTab] = useState<GalleryTab>(initialTab || 'gallery');
+  const currentYearWib = useMemo(() => getCurrentYearWib(), []);
+  const currentMonthWib = useMemo(() => getCurrentMonthWib(), []);
   const [kuFilter, setKuFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [eventFilter, setEventFilter] = useState('ALL');
@@ -1343,6 +1357,14 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                     sessions.map((s) => {
                       const isOnce = s.schedule_mode === 'once';
                       const assignedNames = s.coach_names || [];
+                      const curMatch = curriculum
+                        ? findCurriculumForSchedule(
+                            s,
+                            curriculum,
+                            currentYearWib,
+                            currentMonthWib
+                          )
+                        : null;
                       return (
                         <div
                           key={s.id}
@@ -1350,7 +1372,7 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                             isOnce ? 'bg-amber-50/60' : ''
                           }`}
                         >
-                          <div className="space-y-1.5 min-w-0">
+                          <div className="space-y-1.5 min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <p className="text-sm font-bold text-slate-900">
                                 {s.kelompok}
@@ -1407,6 +1429,49 @@ export const GallerySchedulePage: React.FC<GallerySchedulePageProps> = ({
                               <p className="text-[10px] text-amber-800 italic">
                                 Catatan: {s.catatan_perubahan}
                               </p>
+                            )}
+                            {curriculum && (
+                              <div className="pt-1.5 mt-1.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0 flex items-center gap-1.5 text-[11px]">
+                                  <BookOpen className="w-3.5 h-3.5 text-[#142157] shrink-0" />
+                                  {curMatch?.primarySession ? (
+                                    <span className="text-slate-700 font-semibold truncate">
+                                      Sesi {curMatch.primarySession.sesi_ke}:{' '}
+                                      {curMatch.primarySession.judul_sesi}
+                                    </span>
+                                  ) : curMatch?.monthly ? (
+                                    <span className="text-slate-600 truncate">
+                                      Tema: {curMatch.monthly.tema_utama}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400 italic">
+                                      Belum ada materi sesi
+                                    </span>
+                                  )}
+                                </div>
+                                {onNavigate && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onNavigate({
+                                        page: 'curriculum',
+                                        curriculumGroup: s.kelompok,
+                                        curriculumTab: curMatch?.primarySession
+                                          ? 'session'
+                                          : 'schedule',
+                                        scheduleId: s.id,
+                                      })
+                                    }
+                                    className="text-[11px] font-bold text-[#142157] hover:text-[#C8232C] transition-colors shrink-0 whitespace-nowrap"
+                                  >
+                                    {curMatch?.primarySession || curMatch?.monthly
+                                      ? 'Buka Kurikulum →'
+                                      : role === 'Admin'
+                                        ? '+ Atur Kurikulum'
+                                        : 'Kurikulum →'}
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
                           <div className="flex flex-col items-end gap-2 shrink-0">

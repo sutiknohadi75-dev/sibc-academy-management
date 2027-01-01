@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BookOpen,
   Calendar,
   Check,
   Clock,
@@ -8,20 +9,33 @@ import {
   MessageCircle,
   UserCheck,
 } from 'lucide-react';
-import type { Personnel, TrainingSchedule } from '../types';
+import type {
+  CurriculumStoreState,
+  NavigationIntent,
+  Personnel,
+  TrainingSchedule,
+} from '../types';
 import { DAYS_OF_WEEK } from '../types';
+import { findCurriculumForSchedule } from '../utils/curriculumHelpers';
+import { getCurrentMonthWib, getCurrentYearWib } from '../utils/wibTime';
 
 interface CoachSchedulePageProps {
   schedules: TrainingSchedule[];
   personnel: Personnel[];
+  curriculum?: CurriculumStoreState;
+  onNavigate?: (intent: NavigationIntent) => void;
   onNotify: (text: string, type: 'success' | 'error') => void;
 }
 
 const DAY_ORDER = new Map(DAYS_OF_WEEK.map((d, idx) => [d, idx]));
 
-function buildCoachReminderText(coachName: string, session: TrainingSchedule): string {
+function buildCoachReminderText(
+  coachName: string,
+  session: TrainingSchedule,
+  curriculumSummary?: string
+): string {
   const lokasi = session.lokasi || 'GOR Tri Dharma';
-  return [
+  const lines = [
     `Assalamu'alaikum / Selamat pagi/siang *${coachName}*,`,
     '',
     `Mohon izin mengingatkan jadwal melatih rutin *SGBA (Semen Gresik Basketball Academy)*:`,
@@ -29,18 +43,28 @@ function buildCoachReminderText(coachName: string, session: TrainingSchedule): s
     `- Waktu: *${session.waktu_masuk} – ${session.waktu_pulang} WIB*`,
     `- Kelompok Umur: *${session.kelompok}*`,
     `- Lokasi: ${lokasi}`,
+  ];
+  if (curriculumSummary) {
+    lines.push(`- Materi Latihan: *${curriculumSummary}*`);
+  }
+  lines.push(
     '',
-    `Mohon konfirmasi kehadiran atau beritahu koordinator apabila berhalangan agar dapat disiapkan pengganti. Terima kasih atas dedikasi dan kerja samanya. Salam hangat, *SGBA (Semen Gresik Basketball Academy)*.`,
-  ].join('\n');
+    `Mohon konfirmasi kehadiran atau beritahu koordinator apabila berhalangan agar dapat disiapkan pengganti. Terima kasih atas dedikasi dan kerja samanya. Salam hangat, *SGBA (Semen Gresik Basketball Academy)*.`
+  );
+  return lines.join('\n');
 }
 
 export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
   schedules,
   personnel,
+  curriculum,
+  onNavigate,
   onNotify,
 }) => {
   const [selectedCoach, setSelectedCoach] = useState<string>('ALL');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const currentYearWib = useMemo(() => getCurrentYearWib(), []);
+  const currentMonthWib = useMemo(() => getCurrentMonthWib(), []);
 
   const groupedByCoach = useMemo(() => {
     const map = new Map<string, TrainingSchedule[]>();
@@ -91,9 +115,10 @@ export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
   const handleCopyReminder = async (
     key: string,
     coachName: string,
-    session: TrainingSchedule
+    session: TrainingSchedule,
+    curriculumSummary?: string
   ) => {
-    const text = buildCoachReminderText(coachName, session);
+    const text = buildCoachReminderText(coachName, session, curriculumSummary);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
@@ -181,7 +206,24 @@ export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
                 ) : (
                   sessions.map((session) => {
                     const msgKey = `${coachName}-${session.id}`;
-                    const waText = buildCoachReminderText(coachName, session);
+                    const curMatch = curriculum
+                      ? findCurriculumForSchedule(
+                          session,
+                          curriculum,
+                          currentYearWib,
+                          currentMonthWib
+                        )
+                      : null;
+                    const curriculumSummary = curMatch?.primarySession
+                      ? `Sesi ${curMatch.primarySession.sesi_ke}: ${curMatch.primarySession.judul_sesi}`
+                      : curMatch?.monthly
+                        ? curMatch.monthly.tema_utama
+                        : undefined;
+                    const waText = buildCoachReminderText(
+                      coachName,
+                      session,
+                      curriculumSummary
+                    );
                     const waUrl = `https://wa.me/?text=${encodeURIComponent(waText)}`;
                     return (
                       <div
@@ -211,9 +253,35 @@ export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
                               {session.lokasi || 'GOR Tri Dharma'}
                             </span>
                           </div>
+                          {curriculumSummary && (
+                            <p className="text-[11px] font-semibold text-[#142157] flex items-center gap-1.5 pt-0.5 truncate">
+                              <BookOpen className="w-3.5 h-3.5 text-[#C8232C] shrink-0" />
+                              <span className="truncate">Materi: {curriculumSummary}</span>
+                            </p>
+                          )}
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {onNavigate && curriculum && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigate({
+                                  page: 'curriculum',
+                                  curriculumGroup: session.kelompok,
+                                  curriculumTab: curMatch?.primarySession
+                                    ? 'session'
+                                    : 'schedule',
+                                  scheduleId: session.id,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 bg-[#F5F7FC] hover:bg-slate-100 text-[#142157] text-xs font-semibold transition-colors whitespace-nowrap"
+                              title="Buka kurikulum latihan untuk sesi ini"
+                            >
+                              <BookOpen className="w-3.5 h-3.5" />
+                              Materi
+                            </button>
+                          )}
                           <a
                             href={waUrl}
                             target="_blank"
@@ -226,7 +294,12 @@ export const CoachSchedulePage: React.FC<CoachSchedulePageProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              handleCopyReminder(msgKey, coachName, session)
+                              handleCopyReminder(
+                                msgKey,
+                                coachName,
+                                session,
+                                curriculumSummary
+                              )
                             }
                             className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition-colors"
                             title="Salin teks pengingat"

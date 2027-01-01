@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, FileDown, ImageDown, Loader2, X } from 'lucide-react';
 import type { Student } from '../types';
-import { getStudentInitials } from '../utils/calculations';
+import {
+  formatBirthDateDisplay,
+  formatDynamicAge,
+  getEffectiveKuInfo,
+  getStudentInitials,
+} from '../utils/calculations';
 import {
   downloadStudentBarcodeSvg,
   downloadStudentIdCardPng,
@@ -138,7 +143,14 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
             <div className="p-5 flex items-start justify-between gap-4">
               <div className="min-w-0 flex-1 space-y-2.5">
                 <div>
-                  <p className="text-[11px] font-medium text-slate-400">Nama Atlet</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-[11px] font-medium text-slate-400">Nama Atlet</p>
+                    {student.status_aktif !== 'Aktif' && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700 border border-slate-300">
+                        Tidak Aktif
+                      </span>
+                    )}
+                  </div>
                   <p className="text-base font-bold text-[#142157] leading-snug break-words">
                     {student.nama}
                   </p>
@@ -146,29 +158,53 @@ export const StudentIdCardModal: React.FC<StudentIdCardModalProps> = ({
 
                 <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                   <div>
-                    <p className="text-[10px] text-slate-400">Nomor ID</p>
+                    <p className="text-[10px] text-slate-400">No Induk</p>
                     <p className="font-mono font-semibold text-[#142157] tabular-nums">
                       {student.nomor_id}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[10px] text-slate-400">Kelompok Umur</p>
-                    <p className="font-semibold text-[#C8232C]">{student.kelompok}</p>
+                    <p className="text-[10px] text-slate-400">Kelas / KU</p>
+                    {(() => {
+                      const kuInfo = getEffectiveKuInfo(student);
+                      return (
+                        <p className="font-semibold text-[#C8232C]">
+                          {student.kelas ? `${student.kelas} · ` : ''}
+                          {kuInfo.effectiveKu !== '-' ? kuInfo.effectiveKu : student.kelompok}
+                        </p>
+                      );
+                    })()}
                   </div>
                   <div>
-                    <p className="text-[10px] text-slate-400">Kategori</p>
-                    <p className="font-medium text-slate-700">{student.gender}</p>
+                    <p className="text-[10px] text-slate-400">L/P · Jersey</p>
+                    <p className="font-medium text-slate-700">
+                      {student.gender === 'Putri' ? 'P' : 'L'}
+                      {student.nama_jersey ? ` · ${student.nama_jersey}` : ''}
+                      {student.size_jersey ? ` (${student.size_jersey})` : ''}
+                    </p>
                   </div>
                   <div>
-                    <p className="text-[10px] text-slate-400">Lahir / Usia</p>
+                    <p className="text-[10px] text-slate-400">Lahir / Umur</p>
                     <p className="font-medium text-slate-700 tabular-nums">
-                      {student.tahun_kelahiran} · {student.umur} th
+                      {student.tanggal_lahir
+                        ? formatBirthDateDisplay(student.tanggal_lahir)
+                        : student.tahun_kelahiran > 1920
+                          ? `Th. ${student.tahun_kelahiran}`
+                          : 'Belum diatur'}{' '}
+                      ·{' '}
+                      {formatDynamicAge(
+                        student.tanggal_lahir,
+                        new Date(),
+                        '-',
+                        student.tahun_kelahiran
+                      )}
                     </p>
                   </div>
                   <div className="col-span-2">
-                    <p className="text-[10px] text-slate-400">Posisi Pemain</p>
+                    <p className="text-[10px] text-slate-400">Kelompok / Posisi</p>
                     <p className="font-semibold text-[#142157]">
-                      {student.posisi || 'Belum diatur'}
+                      {student.kelompok}
+                      {student.posisi ? ` · ${student.posisi}` : ''}
                     </p>
                   </div>
                 </div>

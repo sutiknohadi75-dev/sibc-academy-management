@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { Student } from '../types';
+import { matchStudentByCode } from '../utils/calculations';
 import { playScanBeep, unlockScannerAudio } from '../utils/sound';
 import { AcademyLogo } from './AcademyLogo';
 import { CameraBarcodeScanner } from './CameraBarcodeScanner';
@@ -35,22 +36,16 @@ export const StudentPortalGate: React.FC<StudentPortalGateProps> = ({
       const qrMatch = raw.match(/(?:SGBA|SIBC):([^|\s]+)/i);
       const code = (qrMatch ? qrMatch[1] : raw).trim();
       if (!code) {
-        setError('Masukkan Nomor ID Siswa (8 digit) atau pindai barcode kartu anggota.');
+        setError('Masukkan No Induk Siswa atau pindai barcode kartu anggota.');
         return;
       }
 
-      const upper = code.toUpperCase();
-      const matched = students.find(
-        (s) =>
-          s.nomor_id.toUpperCase() === upper ||
-          s.nomor_punggung === code ||
-          (/^\d+$/.test(code) && s.nomor_punggung === code.padStart(4, '0'))
-      );
+      const matched = matchStudentByCode(students, code);
 
       if (!matched) {
         if (fromCamera) playScanBeep('error');
         setError(
-          `Nomor ID "${code}" tidak ditemukan. Pastikan Nomor ID sesuai kartu anggota SGBA siswa.`
+          `No Induk / No Jersey "${code}" tidak ditemukan. Pastikan sesuai kartu anggota SGBA siswa.`
         );
         return;
       }
@@ -99,7 +94,7 @@ export const StudentPortalGate: React.FC<StudentPortalGateProps> = ({
 
           <form onSubmit={handleSubmit} className="space-y-3">
             <label className="block text-xs font-bold text-slate-700">
-              Nomor ID Siswa (8 Digit) / Nomor Punggung
+              No Induk Siswa / No Jersey
             </label>
             <div className="flex flex-col sm:flex-row gap-2.5">
               <div className="relative flex-1">
@@ -111,7 +106,7 @@ export const StudentPortalGate: React.FC<StudentPortalGateProps> = ({
                     setInputCode(e.target.value);
                     if (error) setError('');
                   }}
-                  placeholder="Contoh: 12000101"
+                  placeholder="Contoh: 090000101 atau 1"
                   className="w-full pl-10 pr-3 py-2.5 rounded-xl border-2 border-slate-200 focus:border-[#C8232C] font-mono text-sm text-slate-900 focus:outline-none"
                   autoComplete="off"
                 />

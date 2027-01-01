@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS public.students (
   gender TEXT NOT NULL DEFAULT 'Putra' CHECK (gender IN ('Putra', 'Putri')),
   kelompok TEXT NOT NULL,
   kelompok_awal TEXT NOT NULL DEFAULT '',
-  status_aktif TEXT NOT NULL DEFAULT 'Aktif' CHECK (status_aktif IN ('Aktif', 'Draft/Placeholder')),
+  status_aktif TEXT NOT NULL DEFAULT 'Aktif' CHECK (status_aktif IN ('Aktif', 'Tidak Aktif', 'Draft/Placeholder')),
   posisi TEXT,
   tinggi_cm NUMERIC,
   berat_kg NUMERIC,
@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS public.students (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS no_urut INTEGER;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS tanggal_lahir TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS kelas TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS nama_jersey TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS size_jersey TEXT;
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS ku_manual TEXT;
 ALTER TABLE public.students ADD COLUMN IF NOT EXISTS posisi TEXT;
 ALTER TABLE public.students ADD COLUMN IF NOT EXISTS tinggi_cm NUMERIC;
 ALTER TABLE public.students ADD COLUMN IF NOT EXISTS berat_kg NUMERIC;
@@ -51,7 +57,22 @@ ALTER TABLE public.students ADD COLUMN IF NOT EXISTS catatan_data TEXT;
 ALTER TABLE public.students ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE public.students ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
+-- Migrasi aman constraint status_aktif agar mendukung 'Aktif' & 'Tidak Aktif' tanpa menghapus data lama
+DO $$
+BEGIN
+  ALTER TABLE public.students DROP CONSTRAINT IF EXISTS students_status_aktif_check;
+  ALTER TABLE public.students
+    ADD CONSTRAINT students_status_aktif_check
+    CHECK (status_aktif IN ('Aktif', 'Tidak Aktif', 'Draft/Placeholder'));
+  UPDATE public.students
+    SET status_aktif = 'Tidak Aktif'
+    WHERE status_aktif = 'Draft/Placeholder';
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_students_kelompok ON public.students (kelompok);
+CREATE INDEX IF NOT EXISTS idx_students_kelas ON public.students (kelas);
 CREATE INDEX IF NOT EXISTS idx_students_status ON public.students (status_aktif);
 
 -- 2.2. Foto Profil Siswa (student_photos)
@@ -173,6 +194,9 @@ CREATE TABLE IF NOT EXISTS public.personnel (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.personnel ADD COLUMN IF NOT EXISTS tanggal_lahir TEXT;
+ALTER TABLE public.personnel ADD COLUMN IF NOT EXISTS no_telepon TEXT;
+
 -- 2.8. Pembayaran Iuran Bulanan Siswa (tuition_payments)
 CREATE TABLE IF NOT EXISTS public.tuition_payments (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -207,7 +231,7 @@ CREATE TABLE IF NOT EXISTS public.attendance_logs (
   nomor_id TEXT NOT NULL,
   nama_siswa TEXT NOT NULL,
   kelompok TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('Hadir Tepat Waktu', 'Terlambat', 'Izin')),
+  status TEXT NOT NULL CHECK (status IN ('Hadir Tepat Waktu', 'Terlambat', 'Sakit', 'Izin')),
   pencatat TEXT NOT NULL,
   alasan_izin TEXT,
   catatan_izin TEXT,
@@ -218,6 +242,20 @@ CREATE TABLE IF NOT EXISTS public.attendance_logs (
 ALTER TABLE public.attendance_logs ADD COLUMN IF NOT EXISTS alasan_izin TEXT;
 ALTER TABLE public.attendance_logs ADD COLUMN IF NOT EXISTS catatan_izin TEXT;
 ALTER TABLE public.attendance_logs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+-- Migrasi aman constraint status absensi agar mendukung 'Sakit' tanpa menghapus data lama
+DO $$
+BEGIN
+  ALTER TABLE public.attendance_logs DROP CONSTRAINT IF EXISTS attendance_logs_status_check;
+  ALTER TABLE public.attendance_logs
+    ADD CONSTRAINT attendance_logs_status_check
+    CHECK (status IN ('Hadir Tepat Waktu', 'Terlambat', 'Sakit', 'Izin'));
+  UPDATE public.attendance_logs
+    SET status = 'Sakit', alasan_izin = NULL
+    WHERE status = 'Izin' AND alasan_izin = 'Sakit [Absensi]';
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_attendance_logs_tanggal ON public.attendance_logs (tanggal DESC);
 CREATE INDEX IF NOT EXISTS idx_attendance_logs_nomor_id ON public.attendance_logs (nomor_id);
@@ -235,6 +273,7 @@ CREATE TABLE IF NOT EXISTS public.coach_profiles (
 );
 
 ALTER TABLE public.coach_profiles ADD COLUMN IF NOT EXISTS photo_url TEXT;
+ALTER TABLE public.coach_profiles ADD COLUMN IF NOT EXISTS tanggal_lahir TEXT;
 ALTER TABLE public.coach_profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 -- 2.11. Log Absensi Kehadiran Pelatih (coach_attendance_logs)
@@ -270,12 +309,20 @@ CREATE TABLE IF NOT EXISTS public.coach_payroll (
   tanggal_bayar TEXT,
   referensi_transfer TEXT,
   catatan TEXT,
+  kategori TEXT NOT NULL DEFAULT 'rutin',
+  judul_kegiatan TEXT,
+  tanggal_kegiatan TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.coach_payroll ADD COLUMN IF NOT EXISTS kategori TEXT NOT NULL DEFAULT 'rutin';
+ALTER TABLE public.coach_payroll ADD COLUMN IF NOT EXISTS judul_kegiatan TEXT;
+ALTER TABLE public.coach_payroll ADD COLUMN IF NOT EXISTS tanggal_kegiatan TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_coach_payroll_period ON public.coach_payroll (tahun, bulan);
 CREATE INDEX IF NOT EXISTS idx_coach_payroll_coach ON public.coach_payroll (coach_id);
+CREATE INDEX IF NOT EXISTS idx_coach_payroll_kategori ON public.coach_payroll (kategori);
 
 -- 2.13. Pengaturan Aplikasi (app_settings: parameter raport & konfigurasi WA auto)
 CREATE TABLE IF NOT EXISTS public.app_settings (

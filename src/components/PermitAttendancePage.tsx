@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { AttendanceLog, Student, StudentPhotoMap, UserRole } from '../types';
-import { getStudentInitials } from '../utils/calculations';
+import { getStudentInitials, matchStudentByCode } from '../utils/calculations';
 import { playScanBeep, unlockScannerAudio } from '../utils/sound';
 import { getCurrentWibTime, getTodayWibIsoDate } from '../utils/wibTime';
 import { CameraBarcodeScanner } from './CameraBarcodeScanner';
@@ -65,21 +65,24 @@ export const PermitAttendancePage: React.FC<PermitAttendancePageProps> = ({
       const qrMatch = raw.match(/(?:SGBA|SIBC):([^|\s]+)/i);
       const code = (qrMatch ? qrMatch[1] : raw).trim();
       if (!code) {
-        setLookupError('Masukkan Nomor ID (8 digit) atau pindai kartu siswa.');
+        setLookupError('Masukkan No Induk / No Jersey atau pindai kartu siswa.');
         return;
       }
 
-      const upper = code.toUpperCase();
-      const matched = students.find(
-        (s) =>
-          s.nomor_id.toUpperCase() === upper ||
-          s.nomor_punggung === code ||
-          (/^\d+$/.test(code) && s.nomor_punggung === code.padStart(4, '0'))
-      );
+      const matched = matchStudentByCode(students, code);
 
       if (!matched) {
         if (fromCamera) playScanBeep('error');
-        setLookupError(`Nomor ID "${code}" tidak ditemukan di database siswa SGBA.`);
+        setLookupError(`No Induk / No Jersey "${code}" tidak ditemukan di database siswa SGBA.`);
+        return;
+      }
+
+      if (matched.status_aktif !== 'Aktif') {
+        if (fromCamera) playScanBeep('error');
+        setSelectedStudent(null);
+        setLookupError(
+          `Siswa ${matched.nama} (${matched.nomor_id}) berstatus Tidak Aktif. Hubungi Admin untuk mengaktifkan kembali.`
+        );
         return;
       }
 
@@ -102,6 +105,14 @@ export const PermitAttendancePage: React.FC<PermitAttendancePageProps> = ({
   const handleSubmitPermit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudent) return;
+
+    if (selectedStudent.status_aktif !== 'Aktif') {
+      onNotify(
+        `Siswa ${selectedStudent.nama} berstatus Tidak Aktif dan tidak dapat mengajukan izin.`,
+        'error'
+      );
+      return;
+    }
 
     const duplicate = logs.find(
       (l) => l.nomor_id === selectedStudent.nomor_id && l.tanggal === permitDate
@@ -199,7 +210,7 @@ export const PermitAttendancePage: React.FC<PermitAttendancePageProps> = ({
                     setLookupInput(e.target.value);
                     if (lookupError) setLookupError('');
                   }}
-                  placeholder="Ketik Nomor ID Siswa (8 digit) atau Nomor Punggung..."
+                  placeholder="Ketik No Induk Siswa (contoh: 090000101) atau No Jersey..."
                   className="w-full pl-11 pr-3 py-3 rounded-xl border-2 border-slate-200 focus:border-[#C8232C] font-mono text-sm text-slate-900 focus:outline-none"
                 />
               </div>

@@ -220,16 +220,311 @@ export function makeEvaluationKey(
   return `${nomorId}_${tahunAjaran}_${quarter}`;
 }
 
+export interface BirthDateParts {
+  year: number;
+  month: number; // 1-12
+  day: number; // 1-31
+}
+
+const ID_MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+] as const;
+
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  mei: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  agu: 8,
+  ags: 8,
+  sep: 9,
+  sept: 9,
+  oct: 10,
+  okt: 10,
+  nov: 11,
+  dec: 12,
+  des: 12,
+};
+
+/**
+ * Safely parses a full birth date (YYYY-MM-DD, ISO string, DD/MM/YYYY, DD-MM-YYYY, DD-Mon-YY, or Date)
+ * into calendar parts without UTC timezone-shift issues. Returns null if empty/invalid.
+ */
+export function parseBirthDateParts(
+  birthDate: string | Date | null | undefined
+): BirthDateParts | null {
+  if (!birthDate) return null;
+
+  let year = 0;
+  let month = 0;
+  let day = 0;
+
+  if (birthDate instanceof Date) {
+    if (Number.isNaN(birthDate.getTime())) return null;
+    year = birthDate.getFullYear();
+    month = birthDate.getMonth() + 1;
+    day = birthDate.getDate();
+  } else {
+    const raw = String(birthDate).trim();
+    if (!raw) return null;
+
+    // Match YYYY-MM-DD (or ISO prefix YYYY-MM-DDT...)
+    const isoMatch = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    // Match DD/MM/YYYY or DD-MM-YYYY
+    const dmyMatch = !isoMatch ? raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/) : null;
+    // Match DD-Mon-YY or DD-Mon-YYYY (e.g. 13-Aug-13, 24-May-11, 18-Dec-2014)
+    const dMonYMatch =
+      !isoMatch && !dmyMatch
+        ? raw.match(/^(\d{1,2})[-\s/]([A-Za-z]{3,4})[-\s/](\d{2}|\d{4})$/)
+        : null;
+
+    if (isoMatch) {
+      year = Number(isoMatch[1]);
+      month = Number(isoMatch[2]);
+      day = Number(isoMatch[3]);
+    } else if (dmyMatch) {
+      day = Number(dmyMatch[1]);
+      month = Number(dmyMatch[2]);
+      year = Number(dmyMatch[3]);
+    } else if (dMonYMatch) {
+      const mKey = dMonYMatch[2].toLowerCase();
+      const mappedMonth = MONTH_NAME_MAP[mKey];
+      if (!mappedMonth) return null;
+      day = Number(dMonYMatch[1]);
+      month = mappedMonth;
+      const rawYear = Number(dMonYMatch[3]);
+      year = dMonYMatch[3].length === 2 ? (rawYear >= 50 ? 1900 + rawYear : 2000 + rawYear) : rawYear;
+    } else {
+      const parsed = new Date(raw);
+      if (Number.isNaN(parsed.getTime())) return null;
+      year = parsed.getFullYear();
+      month = parsed.getMonth() + 1;
+      day = parsed.getDate();
+    }
+  }
+
+  if (year < 1920 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  // Validate real calendar date (reject e.g. 2012-02-31)
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() + 1 !== month ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return { year, month, day };
+}
+
+/**
+ * Normalizes any valid birthDate input into ISO `YYYY-MM-DD`, or returns undefined if invalid.
+ */
+export function normalizeBirthDateIso(
+  birthDate: string | Date | null | undefined
+): string | undefined {
+  const parts = parseBirthDateParts(birthDate);
+  if (!parts) return undefined;
+  return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(
+    2,
+    '0'
+  )}`;
+}
+
+/**
+ * Extracts a valid 4-digit birth year from a full birthDate (YYYY-MM-DD / DD-MM-YYYY / Date)
+ * or falls back to an explicit numeric/string birth year (e.g. student.tahun_kelahiran).
+ */
+export function resolveBirthYear(
+  birthDate?: string | Date | null,
+  fallbackBirthYear?: number | string | null
+): number | null {
+  const parts = parseBirthDateParts(birthDate);
+  if (parts) return parts.year;
+
+  if (typeof birthDate === 'string') {
+    const trimmed = birthDate.trim();
+    if (/^\d{4}$/.test(trimmed)) {
+      const y = Number(trimmed);
+      if (y >= 1920 && y <= 2100) return y;
+    }
+  }
+
+  if (fallbackBirthYear !== null && fallbackBirthYear !== undefined && fallbackBirthYear !== '') {
+    const y = Number(fallbackBirthYear);
+    if (Number.isFinite(y) && y >= 1920 && y <= 2100) {
+      return Math.floor(y);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Calculates dynamic age strictly by year only: (referenceYear - birthYear).
+ * Ignores birth month/day to match PERBASI / SGBA basketball age-group regulations.
+ * Accepts full birthDate and optional fallbackBirthYear (e.g. student.tahun_kelahiran).
+ * Returns null if no valid birth year is available or if birthYear is in the future.
+ */
+export function calculateAgeOnDate(
+  birthDate: string | Date | null | undefined,
+  referenceDate: Date = new Date(),
+  fallbackBirthYear?: number | string | null
+): number | null {
+  const birthYear = resolveBirthYear(birthDate, fallbackBirthYear);
+  if (birthYear === null || Number.isNaN(referenceDate.getTime())) return null;
+
+  const refYear = getCurrentYearWib(referenceDate);
+  const age = refYear - birthYear;
+  return age >= 0 ? age : null;
+}
+
+/**
+ * Formats dynamic year-based age as e.g. "14 th", or returns fallback ('-' or 'Belum diatur')
+ * when both birthDate and fallbackBirthYear are missing/invalid.
+ */
+export function formatDynamicAge(
+  birthDate: string | Date | null | undefined,
+  referenceDate: Date = new Date(),
+  fallback = '-',
+  fallbackBirthYear?: number | string | null
+): string {
+  const age = calculateAgeOnDate(birthDate, referenceDate, fallbackBirthYear);
+  return age !== null ? `${age} th` : fallback;
+}
+
+/**
+ * Formats full birth date as Indonesian calendar string (e.g. "14 Mei 2012") or fallback when empty/invalid.
+ */
+export function formatBirthDateDisplay(
+  birthDate: string | Date | null | undefined,
+  fallback = 'Belum diatur'
+): string {
+  const parts = parseBirthDateParts(birthDate);
+  if (!parts) return fallback;
+  return `${parts.day} ${ID_MONTH_SHORT[parts.month - 1]} ${parts.year}`;
+}
+
+/**
+ * Maps current year-based age (tahun berjalan - tahun lahir) to standard KU category:
+ * <=10: KU-10 | 11-12: KU-12 | 13-14: KU-14 | 15-16: KU-16 | 17-18: KU-18 | >18: KU-18+
+ * Returns '-' when age is null (birth year empty/invalid).
+ */
+export function getAutoKuCategoryFromAge(age: number | null): string {
+  if (age === null || !Number.isFinite(age) || age < 0) return '-';
+  if (age <= 10) return 'KU-10';
+  if (age <= 12) return 'KU-12';
+  if (age <= 14) return 'KU-14';
+  if (age <= 16) return 'KU-16';
+  if (age <= 18) return 'KU-18';
+  return 'KU-18+';
+}
+
+export const AUTO_KU_OPTIONS = [
+  'KU-10',
+  'KU-12',
+  'KU-14',
+  'KU-16',
+  'KU-18',
+] as const;
+
+/**
+ * Returns live year-based age, automatic KU label, and effective KU label
+ * (honoring Admin's optional `ku_manual` override safely).
+ */
+export function getEffectiveKuInfo(
+  student: Pick<Student, 'tanggal_lahir' | 'ku_manual' | 'kelompok'> & {
+    tahun_kelahiran?: number;
+  },
+  referenceDate: Date = new Date()
+): {
+  age: number | null;
+  autoKu: string;
+  effectiveKu: string;
+  isManualOverride: boolean;
+} {
+  const age = calculateAgeOnDate(
+    student.tanggal_lahir,
+    referenceDate,
+    student.tahun_kelahiran
+  );
+  const autoKu = getAutoKuCategoryFromAge(age);
+  const manual = student.ku_manual?.trim();
+  if (manual) {
+    return {
+      age,
+      autoKu,
+      effectiveKu: manual,
+      isManualOverride: true,
+    };
+  }
+  return {
+    age,
+    autoKu,
+    effectiveKu: autoKu,
+    isManualOverride: false,
+  };
+}
+
+/**
+ * Checks whether a person's birth date matches today's day and month (DD-MM).
+ */
+export function isBirthdayToday(
+  birthDate: string | Date | null | undefined,
+  referenceDate: Date = new Date()
+): boolean {
+  const parts = parseBirthDateParts(birthDate);
+  if (!parts || Number.isNaN(referenceDate.getTime())) return false;
+  return (
+    parts.month === referenceDate.getMonth() + 1 &&
+    parts.day === referenceDate.getDate()
+  );
+}
+
+/**
+ * Normalizes an Indonesian phone/WhatsApp number for wa.me links (e.g. 0812... -> 62812...).
+ */
+export function normalizeWhatsappNumber(raw?: string | null): string | null {
+  if (!raw) return null;
+  const digits = String(raw).replace(/\D/g, '');
+  if (digits.length < 9) return null;
+  if (digits.startsWith('62')) return digits;
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
 export function computeAge(
   tahunKelahiran: number,
   referenceYear: number = getCurrentYearWib()
 ): number {
-  return Math.max(4, referenceYear - Number(tahunKelahiran));
+  const year = Number(tahunKelahiran);
+  if (!Number.isFinite(year) || year < 1920) return 0;
+  return Math.max(0, referenceYear - year);
 }
 
 /**
- * Automatically computes Kelompok Usia (KU) from birth year and gender
- * based on the live current year (Asia/Jakarta WIB).
+ * Automatically computes Kelompok Usia (SIBA U8..U16 PA/PI) from birth year and gender
+ * strictly based on (referenceYear - tahunKelahiran) in Asia/Jakarta WIB.
  */
 export function getAutoKU(
   tahunKelahiran: number | string,
@@ -248,23 +543,41 @@ export function getAutoKU(
   return `SIBA U16 ${suffix}` as AgeGroup;
 }
 
+/**
+ * Computes SIBA AgeGroup (U8..U16 PA/PI) strictly by birth year (referenceYear - birthYear),
+ * extracting the year from birthDate or fallbackBirthYear.
+ */
+export function getAutoKUFromBirthDate(
+  birthDate: string | Date | null | undefined,
+  gender: Gender | string,
+  fallbackBirthYear?: number,
+  referenceDate: Date = new Date()
+): AgeGroup {
+  const refYear = getCurrentYearWib(referenceDate);
+  const birthYear = resolveBirthYear(birthDate, fallbackBirthYear);
+  return getAutoKU(birthYear ?? refYear - 12, gender, refYear);
+}
+
 /** Extract numeric max age from KU string e.g. 'SIBA U14 PA' -> 14 */
 export function getGroupMaxAge(kelompok: string): number | null {
   const match = kelompok.match(/U(\d+)/i);
   return match ? Number(match[1]) : null;
 }
 
-/** True if NEXT_YEAR's age exceeds current KU upper limit */
+/** True if next year's year-based age (NEXT_YEAR - birthYear) exceeds current KU upper limit */
 export function isReadyForPromotion(
-  student: Pick<Student, 'umur' | 'kelompok'> & { tahun_kelahiran?: number }
+  student: Pick<Student, 'umur' | 'kelompok'> & {
+    tahun_kelahiran?: number;
+    tanggal_lahir?: string;
+  }
 ): boolean {
   const maxAge = getGroupMaxAge(student.kelompok);
   if (maxAge === null) return false;
-  const nextYearAge =
-    typeof student.tahun_kelahiran === 'number' && student.tahun_kelahiran > 1990
-      ? computeAge(student.tahun_kelahiran, NEXT_YEAR)
-      : student.umur + 1;
-  return nextYearAge > maxAge;
+  const birthYear = resolveBirthYear(student.tanggal_lahir, student.tahun_kelahiran);
+  if (birthYear !== null) {
+    return NEXT_YEAR - birthYear > maxAge;
+  }
+  return student.umur + 1 > maxAge;
 }
 
 export function getNextAgeGroup(kelompok: string): string {
@@ -344,3 +657,61 @@ export function getStudentInitials(name: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
+
+/**
+ * Matches a student from barcode/QR scan or manual input supporting:
+ * - Optional SGBA:/SIBC: QR prefix
+ * - Exact No Induk (7-digit, 8-digit, 9-digit, or alphanumeric)
+ * - Exact No Jersey (e.g. "1", "01", "0001") and unpadded numeric comparison
+ */
+export function matchStudentByCode(
+  students: Student[],
+  rawInput: string
+): Student | undefined {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return undefined;
+
+  const cleaned = trimmed.replace(/^(?:SGBA|SIBC)\s*[:-]\s*/i, '').trim();
+  if (!cleaned) return undefined;
+
+  const upper = cleaned.toUpperCase();
+  const isDigits = /^\d+$/.test(cleaned);
+  const unpaddedDigits = isDigits ? cleaned.replace(/^0+/, '') || '0' : '';
+
+  // 1. Exact No Induk match (case-insensitive)
+  const exactId = students.find((s) => s.nomor_id.trim().toUpperCase() === upper);
+  if (exactId) return exactId;
+
+  // 2. Exact No Jersey match
+  const exactJersey = students.find(
+    (s) => s.nomor_punggung && s.nomor_punggung.trim().toUpperCase() === upper
+  );
+  if (exactJersey) return exactJersey;
+
+  // 3. Numeric fallback: zero-padded 9/8/7-digit No Induk or unpadded No Jersey
+  if (isDigits) {
+    if (cleaned.length >= 6 && cleaned.length < 9) {
+      const padded9 = cleaned.padStart(9, '0');
+      const padded8 = cleaned.padStart(8, '0');
+      const paddedIdMatch = students.find(
+        (s) => s.nomor_id === padded9 || s.nomor_id === padded8
+      );
+      if (paddedIdMatch) return paddedIdMatch;
+    }
+
+    const padded4 = cleaned.padStart(4, '0');
+    const jerseyMatch = students.find((s) => {
+      const jp = (s.nomor_punggung || '').trim();
+      if (!jp) return false;
+      if (jp === padded4) return true;
+      if (/^\d+$/.test(jp)) {
+        return (jp.replace(/^0+/, '') || '0') === unpaddedDigits;
+      }
+      return false;
+    });
+    if (jerseyMatch) return jerseyMatch;
+  }
+
+  return undefined;
+}
+

@@ -18,6 +18,7 @@ import {
   Send,
   Undo2,
   Upload,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -47,6 +48,7 @@ import { downloadAnnualTuitionPdf } from '../utils/pdfExport';
 import { AcademyLogo } from './AcademyLogo';
 import { StudentPortalGate } from './StudentPortalGate';
 import { TuitionImportModal } from './TuitionImportModal';
+import { ParentGroupReminderModal } from './ParentGroupReminderModal';
 
 interface TuitionPageProps {
   students: Student[];
@@ -175,12 +177,21 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
   const [selectedYear, setSelectedYear] = useState<number>(() => getCurrentYearWib());
   const [search, setSearch] = useState('');
   const [kuFilter, setKuFilter] = useState('ALL');
+  const [kelasFilter, setKelasFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<TuitionStatusFilter>('ALL');
 
   const activeStudents = useMemo(
     () => students.filter((s) => s.status_aktif === 'Aktif'),
     [students]
   );
+
+  const availableClasses = useMemo(() => {
+    const set = new Set<string>();
+    activeStudents.forEach((s) => {
+      if (s.kelas?.trim()) set.add(s.kelas.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [activeStudents]);
 
   const [annualStudentId, setAnnualStudentId] = useState<string>(
     activeStudents[0]?.nomor_id || students[0]?.nomor_id || ''
@@ -193,6 +204,7 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
   const [detailCatatan, setDetailCatatan] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [groupReminderOpen, setGroupReminderOpen] = useState(false);
   const [exportingAnnualPdf, setExportingAnnualPdf] = useState(false);
 
   // Inline WA number quick editor in WA tab
@@ -274,18 +286,21 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
         !(
           row.student.nama.toLowerCase().includes(q) ||
           row.student.nomor_punggung.toLowerCase().includes(q) ||
-          row.student.nomor_id.toLowerCase().includes(q)
+          row.student.nomor_id.toLowerCase().includes(q) ||
+          (row.student.kelas || '').toLowerCase().includes(q) ||
+          (row.student.nama_jersey || '').toLowerCase().includes(q)
         )
       ) {
         return false;
       }
       if (kuFilter !== 'ALL' && row.student.kelompok !== kuFilter) return false;
+      if (kelasFilter !== 'ALL' && (row.student.kelas || '') !== kelasFilter) return false;
       if (statusFilter === 'PAID' && !row.isPaid) return false;
       if (statusFilter === 'UNPAID' && row.isPaid) return false;
       if (statusFilter === 'ARREARS' && row.priorUnpaidMonths.length === 0) return false;
       return true;
     });
-  }, [studentRows, search, kuFilter, statusFilter]);
+  }, [studentRows, search, kuFilter, kelasFilter, statusFilter]);
 
   // Auto H+5 calculation based on WIB date
   const todayIso = getTodayWibIsoDate();
@@ -542,6 +557,22 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                 Ganti ID Siswa
               </button>
             )}
+            {isAdmin && effectiveTab !== 'annual' && (
+              <button
+                type="button"
+                onClick={() => setGroupReminderOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-sm whitespace-nowrap h-[38px]"
+                title={`Buat pesan pengingat iuran belum lunas ${monthLabel} ${selectedYear} untuk Grup Orang Tua`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                Ingatkan Grup Orang Tua
+                {kpis.unpaidCount > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded-md bg-white/20 text-[10px] font-mono tabular-nums">
+                    {kpis.unpaidCount}
+                  </span>
+                )}
+              </button>
+            )}
             {isAdmin && effectiveTab === 'monthly' && (
               <button
                 type="button"
@@ -696,9 +727,21 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                 <p className="text-2xl font-extrabold text-slate-900 tabular-nums">
                   {kpis.unpaidCount} Siswa
                 </p>
-                <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                  Estimasi {formatRupiah(kpis.unpaidCount * DEFAULT_MONTHLY_FEE)}
-                </p>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    Estimasi {formatRupiah(kpis.unpaidCount * DEFAULT_MONTHLY_FEE)}
+                  </p>
+                  {isAdmin && kpis.unpaidCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setGroupReminderOpen(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      Ingatkan Grup
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -721,24 +764,39 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
           {/* Filters & Search */}
           <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-              <div className="relative lg:col-span-5">
+              <div className="relative lg:col-span-4">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Cari nama siswa atau nomor punggung..."
+                  placeholder="Cari nama, No Induk, kelas, atau No Jersey..."
                   className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
                 />
               </div>
 
-              <div className="lg:col-span-3">
+              <div className="lg:col-span-2">
+                <select
+                  value={kelasFilter}
+                  onChange={(e) => setKelasFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
+                >
+                  <option value="ALL">Semua Kelas</option>
+                  {availableClasses.map((kls) => (
+                    <option key={kls} value={kls}>
+                      {kls}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="lg:col-span-2">
                 <select
                   value={kuFilter}
                   onChange={(e) => setKuFilter(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
                 >
-                  <option value="ALL">Semua Kelompok Umur (KU)</option>
+                  <option value="ALL">Semua KU</option>
                   {AGE_GROUPS.map((ku) => (
                     <option key={ku} value={ku}>
                       {ku}
@@ -834,13 +892,19 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                           <td className="py-3 px-4">
                             <p className="font-semibold text-slate-900">{student.nama}</p>
                             <p className="text-[11px] font-mono text-slate-500 tabular-nums">
-                              #{student.nomor_punggung} · ID {student.nomor_id}
+                              {student.nomor_punggung ? `#${student.nomor_punggung} · ` : ''}No Induk{' '}
+                              {student.nomor_id}
                               {student.no_whatsapp ? ` · WA ${student.no_whatsapp}` : ''}
                             </p>
                           </td>
 
                           <td className="py-3 px-4 text-xs font-semibold text-slate-700 whitespace-nowrap">
-                            {student.kelompok}
+                            <div>{student.kelompok}</div>
+                            {student.kelas && (
+                              <span className="inline-block mt-0.5 text-[10px] font-semibold text-[#142157] bg-[#F5F7FC] border border-slate-200 px-1.5 py-0.5 rounded">
+                                {student.kelas}
+                              </span>
+                            )}
                           </td>
 
                           <td className="py-3 px-4 text-xs whitespace-nowrap">
@@ -1120,9 +1184,21 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
                   {waAutoConfig.delayDays}.
                 </p>
               </div>
-              <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-lg tabular-nums">
-                {waQueueRows.length} Siswa Perlu Pengingat
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setGroupReminderOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    Rekap untuk Grup Orang Tua
+                  </button>
+                )}
+                <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-lg tabular-nums">
+                  {waQueueRows.length} Siswa Perlu Pengingat
+                </span>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -1693,6 +1769,23 @@ export const TuitionPage: React.FC<TuitionPageProps> = ({
           actorName={actorName}
           onClose={() => setImportModalOpen(false)}
           onConfirmImport={handleConfirmImport}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* Admin Parent Group Reminder Modal */}
+      {isAdmin && (
+        <ParentGroupReminderModal
+          open={groupReminderOpen}
+          onClose={() => setGroupReminderOpen(false)}
+          students={activeStudents}
+          payments={payments}
+          initialMonth={selectedMonth}
+          initialYear={selectedYear}
+          initialKuFilter={kuFilter}
+          initialKelasFilter={kelasFilter}
+          availableClasses={availableClasses}
+          dueDay={waAutoConfig.dueDay}
           onNotify={onNotify}
         />
       )}

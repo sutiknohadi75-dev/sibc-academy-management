@@ -106,8 +106,11 @@ function buildEvaluation(
   const isPrev = tahunAjaran === PREV_ACADEMIC_YEAR;
   const startYear = getAcademicStartYear(tahunAjaran);
   const yearSeed = isPrev ? 401 : (startYear % 100) * 7;
-  const rand = seededRand(Number(student.nomor_id) + qIndex * 97 + idx * 13 + yearSeed);
-  const ageFactor = Math.max(0, (student.umur - 8) * 0.28);
+  const numericIdSeed =
+    Number(String(student.nomor_id).replace(/\D/g, '')) || (idx + 1) * 101;
+  const effectiveAge = student.umur > 0 ? student.umur : 12;
+  const rand = seededRand(numericIdSeed + qIndex * 97 + idx * 13 + yearSeed);
+  const ageFactor = Math.max(0, (effectiveAge - 8) * 0.28);
   const base = 4.6 + ageFactor + rand() * 2.2 + qIndex * 0.35 + scoreOffset;
   const jitter = () => (rand() - 0.45) * 2.2;
 
@@ -134,12 +137,12 @@ function buildEvaluation(
 
   const baseHeight =
     122 +
-    (student.umur - 8) * 6.4 +
+    (effectiveAge - 8) * 6.4 +
     (rand() - 0.5) * 8 +
     qIndex * 0.4 +
     (isPrev ? -3 : 0);
   const height = Math.round(baseHeight);
-  const targetBmi = 17.2 + (student.umur - 8) * 0.32 + (rand() - 0.5) * 2.8;
+  const targetBmi = 17.2 + (effectiveAge - 8) * 0.32 + (rand() - 0.5) * 2.8;
   const weight = Math.round(targetBmi * (height / 100) * (height / 100));
 
   const coach = COACH_POOL[(idx + student.kelompok.length) % COACH_POOL.length];
@@ -214,8 +217,8 @@ export function createActiveYearEvaluations(): Evaluation[] {
           list.push(buildEvaluation(student, q, idx, qIdx, DEFAULT_ACADEMIC_YEAR));
         }
       } else if (qIdx === activeIdx) {
-        // Active quarter completed for ~78% so Progress KPI is realistic and coaches can still fill remaining ones
-        if (idx < 80) {
+        // Active quarter completed for ~80% across all KU groups so Progress KPI is realistic and coaches can still fill remaining ones
+        if (idx % 5 !== 4) {
           list.push(buildEvaluation(student, q, idx, qIdx, DEFAULT_ACADEMIC_YEAR));
         }
       } else if (idx < 12) {
@@ -276,7 +279,7 @@ export function createSeedDocuments(): StudentDocument[] {
         keterangan: 'Peserta & kontributor resmi Kejuaraan Basket Pelajar.',
       });
     }
-    if (idx < 35) {
+    if (idx % 3 === 0) {
       docs.push({
         id: `doc-raport-${student.nomor_id}`,
         nomor_id: student.nomor_id,
@@ -285,7 +288,7 @@ export function createSeedDocuments(): StudentDocument[] {
         tahun_ajaran: DEFAULT_ACADEMIC_YEAR,
         tanggal_upload: todayIso,
         file_url: '',
-        keterangan: `Arsip raport evaluasi resmi SIBC Academy (${DEFAULT_QUARTER}).`,
+        keterangan: `Arsip raport evaluasi resmi SGBA (${DEFAULT_QUARTER}).`,
       });
     }
   });

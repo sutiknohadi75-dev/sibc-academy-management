@@ -4,9 +4,16 @@ import type {
   CoachAttendanceLog,
   CoachPayrollRecord,
   CoachProfile,
+  CurriculumStoreState,
+  CustomParamScoresMap,
+  CustomReportParameter,
+  DispensationLetter,
+  DispensationStoreState,
   Evaluation,
   MediaItem,
+  MonthlyCurriculumPlan,
   Personnel,
+  SessionCurriculumPlan,
   SkillParamKey,
   Student,
   StudentDocument,
@@ -14,10 +21,15 @@ import type {
   TrainingSchedule,
   TuitionPayment,
   WaAutoConfig,
+  WeeklyCurriculumPlan,
 } from '../types';
 import {
   ALL_SKILL_PARAM_KEYS,
+  LEGACY_SAKIT_MARKER,
+  normalizeAttendanceStatus,
+  normalizeCoachPaymentCategory,
   normalizeEventCategory,
+  normalizeStudentStatus,
   PLAYER_POSITIONS,
 } from '../types';
 import {
@@ -34,19 +46,22 @@ import {
   SEED_PERSONNEL,
   SEED_SCHEDULES,
 } from '../data/seedData';
+import { createSeedCurriculumState } from '../data/seedCurriculum';
 import { SEED_STUDENTS } from '../data/seedStudents';
 import {
+  calculateAgeOnDate,
   computeAge,
   CURRENT_YEAR,
   DEFAULT_ACADEMIC_YEAR,
   DEFAULT_QUARTER,
+  normalizeBirthDateIso,
   PREV_ACADEMIC_YEAR,
 } from '../utils/calculations';
 import { formatFileSizeMb, LOCAL_VIDEO_MAX_BYTES } from '../utils/media';
 import { getTodayWibIsoDate } from '../utils/wibTime';
 
 const STORAGE_KEYS = {
-  students: 'sibc_students_v1',
+  students: 'sgba_students_v2',
   studentPhotos: 'sibc_student_photos_v1',
   evaluations: 'sibc_evaluations_v1',
   documents: 'sibc_documents_v1',
@@ -61,7 +76,111 @@ const STORAGE_KEYS = {
   coachPayroll: 'sgba_coach_payroll_v1',
   visibleReportParams: 'sgba_visible_report_params_v1',
   waAutoConfig: 'sgba_wa_auto_config_v1',
+  birthDatesMap: 'sgba_birth_dates_map_v1',
+  kuManualMap: 'sgba_ku_manual_map_v1',
+  personnelPhonesMap: 'sgba_personnel_phones_map_v1',
+  studentExtraMeta: 'sgba_student_extra_meta_v1',
+  dispensationState: 'sgba_dispensation_state_v1',
+  curriculumState: 'sgba_training_curriculum_v1',
+  customReportParams: 'sgba_custom_report_params_v1',
+  customParamScoresMap: 'sgba_custom_param_scores_v1',
 } as const;
+
+const VALID_CUSTOM_CATEGORIES = new Set([
+  'PASS',
+  'DRIBBLE',
+  'SHOOT',
+  'ABILITY',
+  'MENTALITY',
+  'CUSTOM',
+]);
+
+function sanitizeCustomReportParams(raw: unknown): CustomReportParameter[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: CustomReportParameter[] = [];
+  raw.forEach((item) => {
+    if (!item || typeof item !== 'object') return;
+    const rec = item as Record<string, unknown>;
+    const id = String(rec.id || '').trim();
+    const label = String(rec.label || '').trim();
+    if (!id || !label || seen.has(id)) return;
+    seen.add(id);
+    const catRaw = String(rec.category || 'CUSTOM').toUpperCase();
+    const category = (
+      VALID_CUSTOM_CATEGORIES.has(catRaw) ? catRaw : 'CUSTOM'
+    ) as CustomReportParameter['category'];
+    const shortLabel = String(rec.shortLabel || label).trim() || label;
+    out.push({
+      id,
+      category,
+      label,
+      shortLabel,
+      visible: rec.visible !== false,
+      created_at:
+        typeof rec.created_at === 'string' && rec.created_at
+          ? rec.created_at
+          : new Date().toISOString(),
+      created_by: typeof rec.created_by === 'string' ? rec.created_by : undefined,
+    });
+  });
+  return out;
+}
+
+function sanitizeCustomParamScoresMap(raw: unknown): CustomParamScoresMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: CustomParamScoresMap = {};
+  Object.entries(raw as Record<string, unknown>).forEach(([evalKey, scoreObj]) => {
+    if (!evalKey || !scoreObj || typeof scoreObj !== 'object' || Array.isArray(scoreObj)) {
+      return;
+    }
+    const cleanScores: Record<string, number> = {};
+    Object.entries(scoreObj as Record<string, unknown>).forEach(([paramId, val]) => {
+      const n = Number(val);
+      if (paramId && Number.isFinite(n)) {
+        cleanScores[paramId] = Math.max(0, Math.min(10, Math.round(n)));
+      }
+    });
+    if (Object.keys(cleanScores).length > 0) {
+      out[evalKey] = cleanScores;
+    }
+  });
+  return out;
+}
+
+function readCustomParamScoresMap(): CustomParamScoresMap {
+  return sanitizeCustomParamScoresMap(
+    readStorage<CustomParamScoresMap>(STORAGE_KEYS.customParamScoresMap, () => ({}))
+  );
+}
+
+export function applyCustomScoresToEvaluations(
+  evaluations: Evaluation[],
+  scoresMap: CustomParamScoresMap
+): Evaluation[] {
+  return evaluations.map((ev) => {
+    const fromMap = scoresMap[ev.unique_key];
+    if (!fromMap && !ev.custom_scores) return ev;
+    return {
+      ...ev,
+      custom_scores: {
+        ...(ev.custom_scores || {}),
+        ...(fromMap || {}),
+      },
+    };
+  });
+}
+
+export interface StudentExtraMeta {
+  no_urut?: number;
+  kelas?: string;
+  nama_jersey?: string;
+  size_jersey?: string;
+}
+
+const SEED_STUDENT_BY_ID = new Map<string, Student>(
+  SEED_STUDENTS.map((s) => [s.nomor_id, s])
+);
 
 const SESSION_KEYS = {
   role: 'sibc_role',
@@ -130,16 +249,16 @@ async function supabaseSelect<T>(table: string, query = 'select=*'): Promise<T[]
 async function supabaseUpsert(
   table: string,
   rows: Record<string, unknown>[],
-  onConflict?: string
+  onConflict?: string,
+  chunkSize = 100
 ): Promise<boolean> {
   if (!isSupabaseConfigured || rows.length === 0) return false;
   const conflictQuery = onConflict ? `?on_conflict=${encodeURIComponent(onConflict)}` : '';
   const endpoint = `${SUPABASE_URL}/rest/v1/${table}${conflictQuery}`;
-  const CHUNK_SIZE = 200;
 
   try {
-    for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
-      const chunk = rows.slice(i, i + CHUNK_SIZE);
+    for (let i = 0; i < rows.length; i += chunkSize) {
+      const chunk = rows.slice(i, i + chunkSize);
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: getSupabaseHeaders({
@@ -148,10 +267,18 @@ async function supabaseUpsert(
         }),
         body: JSON.stringify(chunk),
       });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        console.warn(
+          `[SGBA Supabase] Upsert ${table} (${onConflict || 'default'}) gagal (${res.status}):`,
+          detail
+        );
+        return false;
+      }
     }
     return true;
-  } catch {
+  } catch (err) {
+    console.warn(`[SGBA Supabase] Upsert ${table} error jaringan:`, err);
     return false;
   }
 }
@@ -212,25 +339,58 @@ function mapSupabaseMediaRow(row: SupabaseMediaRow): MediaItem {
   };
 }
 
+function extractOptionalBirthDate(row: Record<string, unknown>): string | undefined {
+  const raw = row.tanggal_lahir ?? row.tgl_lahir ?? row.birth_date;
+  if (raw === null || raw === undefined) return undefined;
+  return normalizeBirthDateIso(String(raw));
+}
+
 function mapSupabaseStudentRow(row: Record<string, unknown>): Student {
-  const tahunKelahiran = Number(row.tahun_kelahiran ?? 2012);
+  const tahunKelahiran = Number(row.tahun_kelahiran ?? 0);
+  const tanggalLahir = extractOptionalBirthDate(row);
+  const dynamicAge = calculateAgeOnDate(tanggalLahir, new Date(), tahunKelahiran);
   const umur =
-    typeof row.umur === 'number' && Number.isFinite(row.umur)
-      ? row.umur
-      : computeAge(tahunKelahiran, CURRENT_YEAR);
+    dynamicAge !== null
+      ? dynamicAge
+      : typeof row.umur === 'number' && Number.isFinite(row.umur) && row.umur > 0
+        ? row.umur
+        : 0;
+  const kuManual =
+    row.ku_manual !== null && row.ku_manual !== undefined && String(row.ku_manual).trim()
+      ? String(row.ku_manual).trim()
+      : undefined;
+  const noUrutRaw = Number(row.no_urut);
+  const no_urut = Number.isFinite(noUrutRaw) && noUrutRaw > 0 ? noUrutRaw : undefined;
+  const kelas =
+    row.kelas !== null && row.kelas !== undefined && String(row.kelas).trim()
+      ? String(row.kelas).trim()
+      : undefined;
+  const nama_jersey =
+    row.nama_jersey !== null && row.nama_jersey !== undefined && String(row.nama_jersey).trim()
+      ? String(row.nama_jersey).trim()
+      : undefined;
+  const size_jersey =
+    row.size_jersey !== null && row.size_jersey !== undefined && String(row.size_jersey).trim()
+      ? String(row.size_jersey).trim()
+      : undefined;
 
   return {
     id: String(row.id),
+    no_urut,
     nomor_id: String(row.nomor_id ?? ''),
     nomor_punggung: String(row.nomor_punggung ?? ''),
     nama: String(row.nama ?? ''),
-    tahun_kelahiran: tahunKelahiran,
+    tahun_kelahiran: Number.isFinite(tahunKelahiran) ? tahunKelahiran : 0,
+    tanggal_lahir: tanggalLahir,
+    ku_manual: kuManual,
     umur,
     gender: row.gender === 'Putri' ? 'Putri' : 'Putra',
+    kelas,
+    nama_jersey,
+    size_jersey,
     kelompok: String(row.kelompok ?? ''),
     kelompok_awal: String(row.kelompok_awal ?? row.kelompok ?? ''),
-    status_aktif:
-      row.status_aktif === 'Draft/Placeholder' ? 'Draft/Placeholder' : 'Aktif',
+    status_aktif: normalizeStudentStatus(row.status_aktif),
     posisi: (row.posisi as Student['posisi']) || undefined,
     tinggi_cm:
       row.tinggi_cm !== null && row.tinggi_cm !== undefined
@@ -328,15 +488,65 @@ function mapSupabaseCoachProfileRow(row: Record<string, unknown>): CoachProfile 
     fee_per_coming: Number(row.fee_per_coming ?? 60000),
     barcode_code: String(row.barcode_code ?? ''),
     photo_url: row.photo_url ? String(row.photo_url) : undefined,
+    tanggal_lahir: extractOptionalBirthDate(row),
   };
+}
+
+function mapSupabasePersonnelRow(row: Record<string, unknown>): Personnel {
+  return {
+    id: String(row.id),
+    nama: String(row.nama ?? ''),
+    role: row.role === 'Admin' ? 'Admin' : 'Coach',
+    barcode_code: String(row.barcode_code ?? ''),
+    created_at: String(row.created_at ?? new Date().toISOString()),
+    tanggal_lahir: extractOptionalBirthDate(row),
+    no_telepon: row.no_telepon ? String(row.no_telepon) : undefined,
+  };
+}
+
+const NON_RUTIN_REF_PREFIX = '__NR__|';
+
+function encodeNonRutinRef(record: CoachPayrollRecord): string | null {
+  const cat = normalizeCoachPaymentCategory(record.kategori, record.unique_key);
+  if (cat === 'rutin') return record.referensi_transfer ?? null;
+  const datePart = (record.tanggal_kegiatan || '').replace(/\|/g, ' ');
+  const titlePart = (record.judul_kegiatan || '').replace(/\|/g, ' ');
+  const rawRef = (record.referensi_transfer || '').startsWith(NON_RUTIN_REF_PREFIX)
+    ? ''
+    : (record.referensi_transfer || '').replace(/\|/g, ' ');
+  return `${NON_RUTIN_REF_PREFIX}${cat}|${datePart}|${titlePart}|${rawRef}`;
 }
 
 function mapSupabaseCoachPayrollRow(
   row: Record<string, unknown>
 ): CoachPayrollRecord {
+  const uniqueKey = String(row.unique_key ?? '');
+  const rawRef = row.referensi_transfer ? String(row.referensi_transfer) : '';
+  let decodedCat: string | undefined;
+  let decodedDate: string | undefined;
+  let decodedTitle: string | undefined;
+  let cleanRef: string | undefined = rawRef || undefined;
+
+  if (rawRef.startsWith(NON_RUTIN_REF_PREFIX)) {
+    const parts = rawRef.slice(NON_RUTIN_REF_PREFIX.length).split('|');
+    decodedCat = parts[0] || undefined;
+    decodedDate = parts[1] || undefined;
+    decodedTitle = parts[2] || undefined;
+    cleanRef = parts[3] || undefined;
+  }
+
+  const kategori = normalizeCoachPaymentCategory(
+    row.kategori ?? decodedCat,
+    uniqueKey
+  );
+  const judul_kegiatan =
+    (row.judul_kegiatan ? String(row.judul_kegiatan) : undefined) || decodedTitle;
+  const tanggal_kegiatan =
+    (row.tanggal_kegiatan ? String(row.tanggal_kegiatan) : undefined) || decodedDate;
+
   return {
     id: String(row.id),
-    unique_key: String(row.unique_key ?? ''),
+    unique_key: uniqueKey,
     coach_id: String(row.coach_id ?? ''),
     coach_name: String(row.coach_name ?? ''),
     bulan: Number(row.bulan ?? 1),
@@ -346,10 +556,11 @@ function mapSupabaseCoachPayrollRow(
     total_gaji: Number(row.total_gaji ?? 0),
     status: row.status === 'Lunas' ? 'Lunas' : 'Belum Dibayar',
     tanggal_bayar: row.tanggal_bayar ? String(row.tanggal_bayar) : undefined,
-    referensi_transfer: row.referensi_transfer
-      ? String(row.referensi_transfer)
-      : undefined,
+    referensi_transfer: cleanRef,
     catatan: row.catatan ? String(row.catatan) : undefined,
+    kategori,
+    judul_kegiatan,
+    tanggal_kegiatan,
   };
 }
 
@@ -409,6 +620,112 @@ function hydrateSchedules(stored: TrainingSchedule[]): TrainingSchedule[] {
   });
 }
 
+function readStringMap(key: string): Record<string, string> {
+  const raw = readStorage<Record<string, unknown>>(key, () => ({}));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  Object.entries(raw).forEach(([k, v]) => {
+    if (typeof v === 'string' && v.trim()) {
+      out[k] = v.trim();
+    }
+  });
+  return out;
+}
+
+function readStudentExtraMetaMap(): Record<string, StudentExtraMeta> {
+  const raw = readStorage<Record<string, unknown>>(STORAGE_KEYS.studentExtraMeta, () => ({}));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, StudentExtraMeta> = {};
+  Object.entries(raw).forEach(([k, v]) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return;
+    const rec = v as Record<string, unknown>;
+    const entry: StudentExtraMeta = {};
+    if (typeof rec.no_urut === 'number' && Number.isFinite(rec.no_urut) && rec.no_urut > 0) {
+      entry.no_urut = rec.no_urut;
+    }
+    if (typeof rec.kelas === 'string') entry.kelas = rec.kelas.trim();
+    if (typeof rec.nama_jersey === 'string') entry.nama_jersey = rec.nama_jersey.trim();
+    if (typeof rec.size_jersey === 'string') entry.size_jersey = rec.size_jersey.trim();
+    out[k] = entry;
+  });
+  return out;
+}
+
+export function applyMetaToStudents(
+  students: Student[],
+  birthDatesMap: Record<string, string>,
+  kuManualMap: Record<string, string>,
+  extraMetaMap: Record<string, StudentExtraMeta> = {}
+): Student[] {
+  const now = new Date();
+  return students.map((s) => {
+    const seed = SEED_STUDENT_BY_ID.get(s.nomor_id);
+    const extra = extraMetaMap[s.nomor_id];
+    const hasExtra = Boolean(extra);
+    const metaBirth = birthDatesMap[`stu:${s.nomor_id}`];
+    const tanggal_lahir = normalizeBirthDateIso(
+      s.tanggal_lahir || metaBirth || seed?.tanggal_lahir
+    );
+    const metaKu = kuManualMap[s.nomor_id];
+    const ku_manual = (s.ku_manual || metaKu)?.trim() || undefined;
+    const dynamicAge = calculateAgeOnDate(tanggal_lahir, now, s.tahun_kelahiran);
+    const umur = dynamicAge !== null ? dynamicAge : 0;
+    const no_urut = extra?.no_urut ?? s.no_urut ?? seed?.no_urut;
+    const kelas = hasExtra
+      ? extra.kelas?.trim() || undefined
+      : s.kelas?.trim() || seed?.kelas || undefined;
+    const nama_jersey = hasExtra
+      ? extra.nama_jersey?.trim() || undefined
+      : s.nama_jersey?.trim() || seed?.nama_jersey || undefined;
+    const size_jersey = hasExtra
+      ? extra.size_jersey?.trim() || undefined
+      : s.size_jersey?.trim() || seed?.size_jersey || undefined;
+
+    return {
+      ...s,
+      status_aktif: normalizeStudentStatus(s.status_aktif),
+      no_urut,
+      tanggal_lahir,
+      ku_manual,
+      umur,
+      kelas,
+      nama_jersey,
+      size_jersey,
+    };
+  });
+}
+
+export function applyMetaToCoaches(
+  coaches: CoachProfile[],
+  birthDatesMap: Record<string, string>
+): CoachProfile[] {
+  return coaches.map((c) => {
+    const metaBirth = birthDatesMap[`coach:${c.id}`];
+    const tanggal_lahir = normalizeBirthDateIso(c.tanggal_lahir || metaBirth);
+    return {
+      ...c,
+      tanggal_lahir,
+    };
+  });
+}
+
+export function applyMetaToPersonnel(
+  personnel: Personnel[],
+  birthDatesMap: Record<string, string>,
+  phonesMap: Record<string, string>
+): Personnel[] {
+  return personnel.map((p) => {
+    const metaBirth = birthDatesMap[`per:${p.id}`];
+    const tanggal_lahir = normalizeBirthDateIso(p.tanggal_lahir || metaBirth);
+    const no_telepon = (p.no_telepon || phonesMap[p.id])?.trim() || undefined;
+    return {
+      ...p,
+      tanggal_lahir,
+      no_telepon,
+    };
+  });
+}
+
 function hydrateStudentsData(
   stored: Student[],
   evaluations: Evaluation[]
@@ -421,12 +738,22 @@ function hydrateStudentsData(
     }
   });
 
+  const birthDatesMap = readStringMap(STORAGE_KEYS.birthDatesMap);
+  const kuManualMap = readStringMap(STORAGE_KEYS.kuManualMap);
+  const extraMetaMap = readStudentExtraMetaMap();
+  const now = new Date();
+
   return stored.map((s, idx) => {
     const latestEv = latestEvalByStudent.get(s.nomor_id);
-    const umur =
-      typeof s.tahun_kelahiran === 'number' && s.tahun_kelahiran > 1990
-        ? computeAge(s.tahun_kelahiran, CURRENT_YEAR)
-        : s.umur;
+    const seed = SEED_STUDENT_BY_ID.get(s.nomor_id);
+    const extra = extraMetaMap[s.nomor_id];
+    const hasExtra = Boolean(extra);
+    const tanggal_lahir = normalizeBirthDateIso(
+      s.tanggal_lahir || birthDatesMap[`stu:${s.nomor_id}`] || seed?.tanggal_lahir
+    );
+    const ku_manual = (s.ku_manual || kuManualMap[s.nomor_id])?.trim() || undefined;
+    const dynamicAge = calculateAgeOnDate(tanggal_lahir, now, s.tahun_kelahiran);
+    const umur = dynamicAge !== null ? dynamicAge : 0;
     const tinggi_cm =
       s.tinggi_cm !== undefined
         ? s.tinggi_cm
@@ -440,9 +767,27 @@ function hydrateStudentsData(
           ? latestEv.berat_kg
           : undefined;
     const posisi = s.posisi || PLAYER_POSITIONS[idx % PLAYER_POSITIONS.length];
+    const no_urut = extra?.no_urut ?? s.no_urut ?? seed?.no_urut ?? idx + 1;
+    const kelas = hasExtra
+      ? extra.kelas?.trim() || undefined
+      : s.kelas?.trim() || seed?.kelas || undefined;
+    const nama_jersey = hasExtra
+      ? extra.nama_jersey?.trim() || undefined
+      : s.nama_jersey?.trim() || seed?.nama_jersey || undefined;
+    const size_jersey = hasExtra
+      ? extra.size_jersey?.trim() || undefined
+      : s.size_jersey?.trim() || seed?.size_jersey || undefined;
+
     return {
       ...s,
+      status_aktif: normalizeStudentStatus(s.status_aktif),
+      no_urut,
+      tanggal_lahir,
+      ku_manual,
       umur,
+      kelas,
+      nama_jersey,
+      size_jersey,
       posisi,
       tinggi_cm,
       berat_kg,
@@ -461,14 +806,21 @@ function hydratePersonnel(stored: Personnel[]): Personnel[] {
   return merged;
 }
 
-function hydrateEvaluations(stored: Evaluation[]): Evaluation[] {
+function hydrateEvaluations(
+  stored: Evaluation[],
+  students: Student[] = SEED_STUDENTS
+): Evaluation[] {
+  const studentIdSet = new Set(students.map((s) => s.nomor_id));
   const existingKeys = new Set(stored.map((e) => e.unique_key));
   const additions: Evaluation[] = [];
 
-  const hasPrevYear = stored.some(
-    (e) => e.tahun_ajaran === PREV_ACADEMIC_YEAR && e.quarter === DEFAULT_QUARTER
+  const hasPrevYearForCurrentStudents = stored.some(
+    (e) =>
+      studentIdSet.has(e.nomor_id) &&
+      e.tahun_ajaran === PREV_ACADEMIC_YEAR &&
+      e.quarter === DEFAULT_QUARTER
   );
-  if (!hasPrevYear) {
+  if (!hasPrevYearForCurrentStudents) {
     createPreviousYearEvaluations().forEach((ev) => {
       if (!existingKeys.has(ev.unique_key)) {
         existingKeys.add(ev.unique_key);
@@ -477,10 +829,13 @@ function hydrateEvaluations(stored: Evaluation[]): Evaluation[] {
     });
   }
 
-  const hasCurrentActiveQuarter = stored.some(
-    (e) => e.tahun_ajaran === DEFAULT_ACADEMIC_YEAR && e.quarter === DEFAULT_QUARTER
+  const hasCurrentActiveQuarterForCurrentStudents = stored.some(
+    (e) =>
+      studentIdSet.has(e.nomor_id) &&
+      e.tahun_ajaran === DEFAULT_ACADEMIC_YEAR &&
+      e.quarter === DEFAULT_QUARTER
   );
-  if (!hasCurrentActiveQuarter) {
+  if (!hasCurrentActiveQuarterForCurrentStudents) {
     createActiveYearEvaluations().forEach((ev) => {
       if (!existingKeys.has(ev.unique_key)) {
         existingKeys.add(ev.unique_key);
@@ -495,9 +850,30 @@ function hydrateEvaluations(stored: Evaluation[]): Evaluation[] {
   return merged;
 }
 
-function hydratePayments(stored: TuitionPayment[]): TuitionPayment[] {
-  const hasCurrentYear = stored.some((p) => p.tahun === CURRENT_YEAR);
-  if (hasCurrentYear) return stored;
+function hydrateDocuments(
+  stored: StudentDocument[],
+  students: Student[] = SEED_STUDENTS
+): StudentDocument[] {
+  const studentIdSet = new Set(students.map((s) => s.nomor_id));
+  const hasMatching = stored.some((d) => studentIdSet.has(d.nomor_id));
+  if (hasMatching) return stored;
+  const existingIds = new Set(stored.map((d) => d.id));
+  const additions = createSeedDocuments().filter((d) => !existingIds.has(d.id));
+  if (additions.length === 0) return stored;
+  const merged = [...additions, ...stored];
+  writeStorage(STORAGE_KEYS.documents, merged);
+  return merged;
+}
+
+function hydratePayments(
+  stored: TuitionPayment[],
+  students: Student[] = SEED_STUDENTS
+): TuitionPayment[] {
+  const studentIdSet = new Set(students.map((s) => s.nomor_id));
+  const hasCurrentYearForCurrentStudents = stored.some(
+    (p) => studentIdSet.has(p.nomor_id) && p.tahun === CURRENT_YEAR
+  );
+  if (hasCurrentYearForCurrentStudents) return stored;
   const existingKeys = new Set(stored.map((p) => p.unique_key));
   const currentYearPayments = createSeedPayments(CURRENT_YEAR).filter(
     (p) => !existingKeys.has(p.unique_key)
@@ -505,6 +881,21 @@ function hydratePayments(stored: TuitionPayment[]): TuitionPayment[] {
   if (currentYearPayments.length === 0) return stored;
   const merged = [...currentYearPayments, ...stored];
   writeStorage(STORAGE_KEYS.payments, merged);
+  return merged;
+}
+
+function hydrateAttendanceLogs(
+  stored: AttendanceLog[],
+  students: Student[] = SEED_STUDENTS
+): AttendanceLog[] {
+  const studentIdSet = new Set(students.map((s) => s.nomor_id));
+  const hasMatching = stored.some((log) => studentIdSet.has(log.nomor_id));
+  if (hasMatching) return stored;
+  const existingIds = new Set(stored.map((l) => l.id));
+  const additions = createSeedAttendanceLogs().filter((l) => !existingIds.has(l.id));
+  if (additions.length === 0) return stored;
+  const merged = [...additions, ...stored];
+  writeStorage(STORAGE_KEYS.attendanceLogs, merged);
   return merged;
 }
 
@@ -532,6 +923,75 @@ export const DEFAULT_WA_AUTO_CONFIG: WaAutoConfig = {
   lastSentMap: {},
 };
 
+export const DEFAULT_DISPENSATION_STATE: DispensationStoreState = {
+  lastSeq: 151,
+  letters: [],
+};
+
+function sanitizeDispensationState(raw: unknown): DispensationStoreState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return DEFAULT_DISPENSATION_STATE;
+  }
+  const rec = raw as Record<string, unknown>;
+  const letters = Array.isArray(rec.letters)
+    ? (rec.letters.filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof (item as Record<string, unknown>).id === 'string' &&
+          typeof (item as Record<string, unknown>).nomor_surat === 'string'
+      ) as DispensationLetter[])
+    : [];
+  const maxLetterSeq = letters.reduce(
+    (max, item) => (item.nomor_urut > max ? item.nomor_urut : max),
+    151
+  );
+  const rawSeq = Number(rec.lastSeq);
+  const lastSeq =
+    Number.isFinite(rawSeq) && rawSeq >= 151
+      ? Math.max(Math.floor(rawSeq), maxLetterSeq)
+      : maxLetterSeq;
+  return { lastSeq, letters };
+}
+
+function sanitizeCurriculumState(raw: unknown): CurriculumStoreState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return createSeedCurriculumState();
+  }
+  const rec = raw as Record<string, unknown>;
+  const monthly = Array.isArray(rec.monthly)
+    ? (rec.monthly.filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof (item as Record<string, unknown>).id === 'string' &&
+          typeof (item as Record<string, unknown>).kelompok === 'string'
+      ) as MonthlyCurriculumPlan[])
+    : [];
+  const weekly = Array.isArray(rec.weekly)
+    ? (rec.weekly.filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof (item as Record<string, unknown>).id === 'string' &&
+          typeof (item as Record<string, unknown>).kelompok === 'string'
+      ) as WeeklyCurriculumPlan[])
+    : [];
+  const sessions = Array.isArray(rec.sessions)
+    ? (rec.sessions.filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof (item as Record<string, unknown>).id === 'string' &&
+          typeof (item as Record<string, unknown>).kelompok === 'string'
+      ) as SessionCurriculumPlan[])
+    : [];
+  if (monthly.length === 0 && weekly.length === 0 && sessions.length === 0) {
+    return createSeedCurriculumState();
+  }
+  return { monthly, weekly, sessions };
+}
+
 export interface RemoteSyncHandlers {
   onStudents?: (items: Student[]) => void;
   onStudentPhotos?: (map: StudentPhotoMap) => void;
@@ -547,7 +1007,15 @@ export interface RemoteSyncHandlers {
   onCoachPayroll?: (items: CoachPayrollRecord[]) => void;
   onAppSettings?: (settings: {
     visibleReportParams?: SkillParamKey[];
+    customReportParams?: CustomReportParameter[];
+    customParamScoresMap?: CustomParamScoresMap;
     waAutoConfig?: WaAutoConfig;
+    birthDatesMap?: Record<string, string>;
+    kuManualMap?: Record<string, string>;
+    personnelPhonesMap?: Record<string, string>;
+    studentExtraMetaMap?: Record<string, StudentExtraMeta>;
+    dispensationState?: DispensationStoreState;
+    curriculumState?: CurriculumStoreState;
   }) => void;
 }
 
@@ -565,8 +1033,18 @@ export interface RemoteSnapshot {
   coachAttendanceLogs?: CoachAttendanceLog[];
   coachPayroll?: CoachPayrollRecord[];
   visibleReportParams?: SkillParamKey[];
+  customReportParams?: CustomReportParameter[];
+  customParamScoresMap?: CustomParamScoresMap;
   waAutoConfig?: WaAutoConfig;
+  birthDatesMap?: Record<string, string>;
+  kuManualMap?: Record<string, string>;
+  personnelPhonesMap?: Record<string, string>;
+  studentExtraMetaMap?: Record<string, StudentExtraMeta>;
+  dispensationState?: DispensationStoreState;
+  curriculumState?: CurriculumStoreState;
   initialSyncCompleted?: boolean;
+  csvArsipSgbaV2Synced?: boolean;
+  csvArsipSgbaV2FullIntegrated?: boolean;
 }
 
 export interface LocalAcademyDataset {
@@ -583,15 +1061,26 @@ export interface LocalAcademyDataset {
   coachAttendanceLogs: CoachAttendanceLog[];
   coachPayroll: CoachPayrollRecord[];
   visibleReportParams: SkillParamKey[];
+  customReportParams: CustomReportParameter[];
+  customParamScoresMap: CustomParamScoresMap;
   waAutoConfig: WaAutoConfig;
+  dispensationState: DispensationStoreState;
+  curriculumState: CurriculumStoreState;
 }
 
 export const academyService = {
   loadAll() {
-    const rawStudents = readStorage<Student[]>(
+    const storedStudents = readStorage<Student[]>(
       STORAGE_KEYS.students,
       () => SEED_STUDENTS
     );
+    const rawStudents =
+      Array.isArray(storedStudents) && storedStudents.length > 0
+        ? storedStudents
+        : SEED_STUDENTS;
+    if (rawStudents === SEED_STUDENTS && (!Array.isArray(storedStudents) || storedStudents.length === 0)) {
+      writeStorage(STORAGE_KEYS.students, SEED_STUDENTS);
+    }
     const rawSchedules = readStorage<TrainingSchedule[]>(
       STORAGE_KEYS.schedules,
       () => SEED_SCHEDULES
@@ -600,40 +1089,59 @@ export const academyService = {
       STORAGE_KEYS.evaluations,
       createSeedEvaluations
     );
-    const hydratedEvaluations = hydrateEvaluations(rawEvaluations);
+    const hydratedEvaluations = hydrateEvaluations(rawEvaluations, rawStudents);
+    const rawDocuments = readStorage<StudentDocument[]>(
+      STORAGE_KEYS.documents,
+      createSeedDocuments
+    );
+    const hydratedDocuments = hydrateDocuments(rawDocuments, rawStudents);
     const rawPayments = readStorage<TuitionPayment[]>(
       STORAGE_KEYS.payments,
       createSeedPayments
     );
+    const hydratedPayments = hydratePayments(rawPayments, rawStudents);
+    const rawAttendanceLogs = readStorage<AttendanceLog[]>(
+      STORAGE_KEYS.attendanceLogs,
+      createSeedAttendanceLogs
+    );
+    const hydratedAttendanceLogs = hydrateAttendanceLogs(rawAttendanceLogs, rawStudents);
     const rawMedia = readStorage<MediaItem[]>(STORAGE_KEYS.media, () => SEED_MEDIA);
     const rawPersonnel = readStorage<Personnel[]>(
       STORAGE_KEYS.personnel,
       () => SEED_PERSONNEL
     );
 
+    const birthDatesMap = readStringMap(STORAGE_KEYS.birthDatesMap);
+    const personnelPhonesMap = readStringMap(STORAGE_KEYS.personnelPhonesMap);
+    const rawCoaches = readStorage<CoachProfile[]>(
+      STORAGE_KEYS.coachProfiles,
+      () => SEED_COACH_PROFILES
+    );
+
+    const customParamScoresMap = readCustomParamScoresMap();
+    const evaluationsWithCustom = applyCustomScoresToEvaluations(
+      hydratedEvaluations,
+      customParamScoresMap
+    );
+
     return {
-      students: hydrateStudentsData(rawStudents, hydratedEvaluations),
+      students: hydrateStudentsData(rawStudents, evaluationsWithCustom),
       studentPhotos: readStorage<StudentPhotoMap>(
         STORAGE_KEYS.studentPhotos,
         () => ({})
       ),
-      evaluations: hydratedEvaluations,
-      documents: readStorage<StudentDocument[]>(
-        STORAGE_KEYS.documents,
-        createSeedDocuments
-      ),
+      evaluations: evaluationsWithCustom,
+      documents: hydratedDocuments,
       media: hydrateEventMedia(rawMedia),
       schedules: hydrateSchedules(rawSchedules),
-      personnel: hydratePersonnel(rawPersonnel),
-      payments: hydratePayments(rawPayments),
-      attendanceLogs: readStorage<AttendanceLog[]>(
-        STORAGE_KEYS.attendanceLogs,
-        createSeedAttendanceLogs
+      personnel: applyMetaToPersonnel(
+        hydratePersonnel(rawPersonnel),
+        birthDatesMap,
+        personnelPhonesMap
       ),
-      coachProfiles: readStorage<CoachProfile[]>(
-        STORAGE_KEYS.coachProfiles,
-        () => SEED_COACH_PROFILES
-      ),
+      payments: hydratedPayments,
+      attendanceLogs: hydratedAttendanceLogs,
+      coachProfiles: applyMetaToCoaches(rawCoaches, birthDatesMap),
       coachAttendanceLogs: readStorage<CoachAttendanceLog[]>(
         STORAGE_KEYS.coachAttendanceLogs,
         () => createSeedCoachAttendanceLogs(CURRENT_YEAR)
@@ -646,9 +1154,28 @@ export const academyService = {
         STORAGE_KEYS.visibleReportParams,
         () => [...ALL_SKILL_PARAM_KEYS]
       ),
+      customReportParams: sanitizeCustomReportParams(
+        readStorage<CustomReportParameter[]>(
+          STORAGE_KEYS.customReportParams,
+          () => []
+        )
+      ),
+      customParamScoresMap,
       waAutoConfig: readStorage<WaAutoConfig>(
         STORAGE_KEYS.waAutoConfig,
         () => DEFAULT_WA_AUTO_CONFIG
+      ),
+      dispensationState: sanitizeDispensationState(
+        readStorage<DispensationStoreState>(
+          STORAGE_KEYS.dispensationState,
+          () => DEFAULT_DISPENSATION_STATE
+        )
+      ),
+      curriculumState: sanitizeCurriculumState(
+        readStorage<CurriculumStoreState>(
+          STORAGE_KEYS.curriculumState,
+          createSeedCurriculumState
+        )
       ),
     };
   },
@@ -705,8 +1232,129 @@ export const academyService = {
     writeStorage(STORAGE_KEYS.visibleReportParams, params);
   },
 
+  saveCustomReportParams(params: CustomReportParameter[]) {
+    writeStorage(STORAGE_KEYS.customReportParams, params);
+  },
+
+  saveEvaluationCustomScores(uniqueKey: string, scores?: Record<string, number>) {
+    const current = readCustomParamScoresMap();
+    const cleaned: Record<string, number> = {};
+    if (scores) {
+      Object.entries(scores).forEach(([k, v]) => {
+        const n = Number(v);
+        if (k && Number.isFinite(n)) {
+          cleaned[k] = Math.max(0, Math.min(10, Math.round(n)));
+        }
+      });
+    }
+    if (Object.keys(cleaned).length > 0) {
+      current[uniqueKey] = cleaned;
+    } else {
+      delete current[uniqueKey];
+    }
+    writeStorage(STORAGE_KEYS.customParamScoresMap, current);
+    void this.upsertAppSetting('custom_param_scores_map', current);
+  },
+
   saveWaAutoConfig(config: WaAutoConfig) {
     writeStorage(STORAGE_KEYS.waAutoConfig, config);
+  },
+
+  saveDispensationState(state: DispensationStoreState) {
+    writeStorage(STORAGE_KEYS.dispensationState, state);
+  },
+
+  saveCurriculumState(state: CurriculumStoreState) {
+    writeStorage(STORAGE_KEYS.curriculumState, state);
+  },
+
+  saveBirthDatesMetaBulk(entries: Record<string, string | undefined>) {
+    const current = readStringMap(STORAGE_KEYS.birthDatesMap);
+    let changed = false;
+    Object.entries(entries).forEach(([key, val]) => {
+      const normalized = normalizeBirthDateIso(val);
+      if (normalized) {
+        if (current[key] !== normalized) {
+          current[key] = normalized;
+          changed = true;
+        }
+      } else if (key in current) {
+        delete current[key];
+        changed = true;
+      }
+    });
+    if (changed) {
+      writeStorage(STORAGE_KEYS.birthDatesMap, current);
+      void this.upsertAppSetting('birth_dates_map', current);
+    }
+  },
+
+  saveKuManualMetaBulk(entries: Record<string, string | undefined>) {
+    const current = readStringMap(STORAGE_KEYS.kuManualMap);
+    let changed = false;
+    Object.entries(entries).forEach(([nomorId, val]) => {
+      const trimmed = val?.trim();
+      if (trimmed) {
+        if (current[nomorId] !== trimmed) {
+          current[nomorId] = trimmed;
+          changed = true;
+        }
+      } else if (nomorId in current) {
+        delete current[nomorId];
+        changed = true;
+      }
+    });
+    if (changed) {
+      writeStorage(STORAGE_KEYS.kuManualMap, current);
+      void this.upsertAppSetting('ku_manual_map', current);
+    }
+  },
+
+  savePersonnelPhoneMeta(personnelId: string, noTelepon?: string) {
+    const current = readStringMap(STORAGE_KEYS.personnelPhonesMap);
+    const trimmed = noTelepon?.trim();
+    if (trimmed) {
+      if (current[personnelId] !== trimmed) {
+        current[personnelId] = trimmed;
+        writeStorage(STORAGE_KEYS.personnelPhonesMap, current);
+        void this.upsertAppSetting('personnel_phones_map', current);
+      }
+    } else if (personnelId in current) {
+      delete current[personnelId];
+      writeStorage(STORAGE_KEYS.personnelPhonesMap, current);
+      void this.upsertAppSetting('personnel_phones_map', current);
+    }
+  },
+
+  saveStudentExtraMetaBulk(entries: Record<string, StudentExtraMeta>) {
+    const current = readStudentExtraMetaMap();
+    let changed = false;
+    Object.entries(entries).forEach(([nomorId, val]) => {
+      const next: StudentExtraMeta = {
+        no_urut:
+          typeof val.no_urut === 'number' && Number.isFinite(val.no_urut) && val.no_urut > 0
+            ? val.no_urut
+            : current[nomorId]?.no_urut,
+        kelas: val.kelas?.trim() || '',
+        nama_jersey: val.nama_jersey?.trim() || '',
+        size_jersey: val.size_jersey?.trim() || '',
+      };
+      const prev = current[nomorId];
+      if (
+        !prev ||
+        prev.no_urut !== next.no_urut ||
+        (prev.kelas || '') !== (next.kelas || '') ||
+        (prev.nama_jersey || '') !== (next.nama_jersey || '') ||
+        (prev.size_jersey || '') !== (next.size_jersey || '')
+      ) {
+        current[nomorId] = next;
+        changed = true;
+      }
+    });
+    if (changed) {
+      writeStorage(STORAGE_KEYS.studentExtraMeta, current);
+      void this.upsertAppSetting('student_extra_meta_map', current);
+    }
   },
 
   getCoachName(): string {
@@ -799,7 +1447,15 @@ export const academyService = {
       'select=*&order=nomor_id.asc'
     );
     if (!rows) return null;
-    const mapped = rows.map(mapSupabaseStudentRow);
+    const birthDatesMap = readStringMap(STORAGE_KEYS.birthDatesMap);
+    const kuManualMap = readStringMap(STORAGE_KEYS.kuManualMap);
+    const extraMetaMap = readStudentExtraMetaMap();
+    const mapped = applyMetaToStudents(
+      rows.map(mapSupabaseStudentRow),
+      birthDatesMap,
+      kuManualMap,
+      extraMetaMap
+    ).sort((a, b) => (a.no_urut ?? 999999) - (b.no_urut ?? 999999));
     if (mapped.length > 0) writeStorage(STORAGE_KEYS.students, mapped);
     return mapped;
   },
@@ -826,7 +1482,10 @@ export const academyService = {
       'select=*&order=updated_at.desc'
     );
     if (!rows) return null;
-    const mapped = rows.map(mapSupabaseEvaluationRow);
+    const mapped = applyCustomScoresToEvaluations(
+      rows.map(mapSupabaseEvaluationRow),
+      readCustomParamScoresMap()
+    );
     if (mapped.length > 0) writeStorage(STORAGE_KEYS.evaluations, mapped);
     return mapped;
   },
@@ -864,13 +1523,20 @@ export const academyService = {
   },
 
   async fetchPersonnel(): Promise<Personnel[] | null> {
-    const rows = await supabaseSelect<Personnel>(
+    const rows = await supabaseSelect<Record<string, unknown>>(
       SUPABASE_TABLES.personnel,
       'select=*&order=created_at.desc'
     );
     if (!rows) return null;
-    if (rows.length > 0) writeStorage(STORAGE_KEYS.personnel, rows);
-    return rows;
+    const birthDatesMap = readStringMap(STORAGE_KEYS.birthDatesMap);
+    const phonesMap = readStringMap(STORAGE_KEYS.personnelPhonesMap);
+    const mapped = applyMetaToPersonnel(
+      rows.map(mapSupabasePersonnelRow),
+      birthDatesMap,
+      phonesMap
+    );
+    if (mapped.length > 0) writeStorage(STORAGE_KEYS.personnel, mapped);
+    return mapped;
   },
 
   async fetchTuitionPayments(): Promise<TuitionPayment[] | null> {
@@ -890,8 +1556,18 @@ export const academyService = {
       'select=*&order=created_at.desc'
     );
     if (!rows) return null;
-    writeStorage(STORAGE_KEYS.attendanceLogs, rows);
-    return rows;
+    const normalized = rows.map((row) => {
+      const status = normalizeAttendanceStatus(row.status, row.alasan_izin);
+      const alasan_izin =
+        row.alasan_izin === LEGACY_SAKIT_MARKER ? undefined : row.alasan_izin;
+      return {
+        ...row,
+        status,
+        alasan_izin,
+      };
+    });
+    writeStorage(STORAGE_KEYS.attendanceLogs, normalized);
+    return normalized;
   },
 
   async fetchCoachProfiles(): Promise<CoachProfile[] | null> {
@@ -900,7 +1576,11 @@ export const academyService = {
       'select=*&order=nama.asc'
     );
     if (!rows) return null;
-    const mapped = rows.map(mapSupabaseCoachProfileRow);
+    const birthDatesMap = readStringMap(STORAGE_KEYS.birthDatesMap);
+    const mapped = applyMetaToCoaches(
+      rows.map(mapSupabaseCoachProfileRow),
+      birthDatesMap
+    );
     if (mapped.length > 0) writeStorage(STORAGE_KEYS.coachProfiles, mapped);
     return mapped;
   },
@@ -928,8 +1608,18 @@ export const academyService = {
 
   async fetchAppSettings(): Promise<{
     visibleReportParams?: SkillParamKey[];
+    customReportParams?: CustomReportParameter[];
+    customParamScoresMap?: CustomParamScoresMap;
     waAutoConfig?: WaAutoConfig;
+    birthDatesMap?: Record<string, string>;
+    kuManualMap?: Record<string, string>;
+    personnelPhonesMap?: Record<string, string>;
+    studentExtraMetaMap?: Record<string, StudentExtraMeta>;
+    dispensationState?: DispensationStoreState;
+    curriculumState?: CurriculumStoreState;
     initialSyncCompleted?: boolean;
+    csvArsipSgbaV2Synced?: boolean;
+    csvArsipSgbaV2FullIntegrated?: boolean;
   } | null> {
     const rows = await supabaseSelect<{ key: string; value: unknown }>(
       SUPABASE_TABLES.appSettings,
@@ -938,13 +1628,36 @@ export const academyService = {
     if (!rows) return null;
     const result: {
       visibleReportParams?: SkillParamKey[];
+      customReportParams?: CustomReportParameter[];
+      customParamScoresMap?: CustomParamScoresMap;
       waAutoConfig?: WaAutoConfig;
+      birthDatesMap?: Record<string, string>;
+      kuManualMap?: Record<string, string>;
+      personnelPhonesMap?: Record<string, string>;
+      studentExtraMetaMap?: Record<string, StudentExtraMeta>;
+      dispensationState?: DispensationStoreState;
+      curriculumState?: CurriculumStoreState;
       initialSyncCompleted?: boolean;
+      csvArsipSgbaV2Synced?: boolean;
+      csvArsipSgbaV2FullIntegrated?: boolean;
     } = {};
     rows.forEach((row) => {
       if (row.key === 'visible_report_params' && Array.isArray(row.value)) {
         result.visibleReportParams = row.value as SkillParamKey[];
         writeStorage(STORAGE_KEYS.visibleReportParams, result.visibleReportParams);
+      } else if (row.key === 'custom_report_params' && Array.isArray(row.value)) {
+        const clean = sanitizeCustomReportParams(row.value);
+        result.customReportParams = clean;
+        writeStorage(STORAGE_KEYS.customReportParams, clean);
+      } else if (
+        row.key === 'custom_param_scores_map' &&
+        row.value &&
+        typeof row.value === 'object' &&
+        !Array.isArray(row.value)
+      ) {
+        const clean = sanitizeCustomParamScoresMap(row.value);
+        result.customParamScoresMap = clean;
+        writeStorage(STORAGE_KEYS.customParamScoresMap, clean);
       } else if (
         row.key === 'wa_auto_config' &&
         row.value &&
@@ -955,8 +1668,77 @@ export const academyService = {
           ...(row.value as Partial<WaAutoConfig>),
         };
         writeStorage(STORAGE_KEYS.waAutoConfig, result.waAutoConfig);
+      } else if (
+        row.key === 'birth_dates_map' &&
+        row.value &&
+        typeof row.value === 'object' &&
+        !Array.isArray(row.value)
+      ) {
+        const clean: Record<string, string> = {};
+        Object.entries(row.value as Record<string, unknown>).forEach(([k, v]) => {
+          if (typeof v === 'string' && v.trim()) clean[k] = v.trim();
+        });
+        result.birthDatesMap = clean;
+        writeStorage(STORAGE_KEYS.birthDatesMap, clean);
+      } else if (
+        row.key === 'ku_manual_map' &&
+        row.value &&
+        typeof row.value === 'object' &&
+        !Array.isArray(row.value)
+      ) {
+        const clean: Record<string, string> = {};
+        Object.entries(row.value as Record<string, unknown>).forEach(([k, v]) => {
+          if (typeof v === 'string' && v.trim()) clean[k] = v.trim();
+        });
+        result.kuManualMap = clean;
+        writeStorage(STORAGE_KEYS.kuManualMap, clean);
+      } else if (
+        row.key === 'personnel_phones_map' &&
+        row.value &&
+        typeof row.value === 'object' &&
+        !Array.isArray(row.value)
+      ) {
+        const clean: Record<string, string> = {};
+        Object.entries(row.value as Record<string, unknown>).forEach(([k, v]) => {
+          if (typeof v === 'string' && v.trim()) clean[k] = v.trim();
+        });
+        result.personnelPhonesMap = clean;
+        writeStorage(STORAGE_KEYS.personnelPhonesMap, clean);
+      } else if (
+        row.key === 'student_extra_meta_map' &&
+        row.value &&
+        typeof row.value === 'object' &&
+        !Array.isArray(row.value)
+      ) {
+        const clean: Record<string, StudentExtraMeta> = {};
+        Object.entries(row.value as Record<string, unknown>).forEach(([k, v]) => {
+          if (!v || typeof v !== 'object' || Array.isArray(v)) return;
+          const rec = v as Record<string, unknown>;
+          const entry: StudentExtraMeta = {};
+          if (typeof rec.no_urut === 'number' && Number.isFinite(rec.no_urut) && rec.no_urut > 0) {
+            entry.no_urut = rec.no_urut;
+          }
+          if (typeof rec.kelas === 'string') entry.kelas = rec.kelas.trim();
+          if (typeof rec.nama_jersey === 'string') entry.nama_jersey = rec.nama_jersey.trim();
+          if (typeof rec.size_jersey === 'string') entry.size_jersey = rec.size_jersey.trim();
+          clean[k] = entry;
+        });
+        result.studentExtraMetaMap = clean;
+        writeStorage(STORAGE_KEYS.studentExtraMeta, clean);
+      } else if (row.key === 'dispensation_letters_state') {
+        const clean = sanitizeDispensationState(row.value);
+        result.dispensationState = clean;
+        writeStorage(STORAGE_KEYS.dispensationState, clean);
+      } else if (row.key === 'training_curriculum_state') {
+        const clean = sanitizeCurriculumState(row.value);
+        result.curriculumState = clean;
+        writeStorage(STORAGE_KEYS.curriculumState, clean);
       } else if (row.key === 'initial_sync_completed') {
         result.initialSyncCompleted = true;
+      } else if (row.key === 'csv_arsip_sgba_v2_synced') {
+        result.csvArsipSgbaV2Synced = true;
+      } else if (row.key === 'csv_arsip_sgba_v2_full_integrated') {
+        result.csvArsipSgbaV2FullIntegrated = true;
       }
     });
     return result;
@@ -1036,15 +1818,324 @@ export const academyService = {
       if (settingsRes.value.visibleReportParams) {
         snapshot.visibleReportParams = settingsRes.value.visibleReportParams;
       }
+      if (settingsRes.value.customReportParams) {
+        snapshot.customReportParams = settingsRes.value.customReportParams;
+      }
+      if (settingsRes.value.customParamScoresMap) {
+        snapshot.customParamScoresMap = settingsRes.value.customParamScoresMap;
+      }
       if (settingsRes.value.waAutoConfig) {
         snapshot.waAutoConfig = settingsRes.value.waAutoConfig;
+      }
+      if (settingsRes.value.birthDatesMap) {
+        snapshot.birthDatesMap = settingsRes.value.birthDatesMap;
+      }
+      if (settingsRes.value.kuManualMap) {
+        snapshot.kuManualMap = settingsRes.value.kuManualMap;
+      }
+      if (settingsRes.value.personnelPhonesMap) {
+        snapshot.personnelPhonesMap = settingsRes.value.personnelPhonesMap;
+      }
+      if (settingsRes.value.studentExtraMetaMap) {
+        snapshot.studentExtraMetaMap = settingsRes.value.studentExtraMetaMap;
+      }
+      if (settingsRes.value.dispensationState) {
+        snapshot.dispensationState = settingsRes.value.dispensationState;
+      }
+      if (settingsRes.value.curriculumState) {
+        snapshot.curriculumState = settingsRes.value.curriculumState;
       }
       if (settingsRes.value.initialSyncCompleted) {
         snapshot.initialSyncCompleted = true;
       }
+      if (settingsRes.value.csvArsipSgbaV2Synced) {
+        snapshot.csvArsipSgbaV2Synced = true;
+      }
+      if (settingsRes.value.csvArsipSgbaV2FullIntegrated) {
+        snapshot.csvArsipSgbaV2FullIntegrated = true;
+      }
+    }
+
+    // Re-apply latest remote app_settings maps cleanly to fetched entities
+    const mergedBirthDates =
+      snapshot.birthDatesMap || readStringMap(STORAGE_KEYS.birthDatesMap);
+    const mergedKuManual =
+      snapshot.kuManualMap || readStringMap(STORAGE_KEYS.kuManualMap);
+    const mergedPhones =
+      snapshot.personnelPhonesMap || readStringMap(STORAGE_KEYS.personnelPhonesMap);
+    const mergedExtraMeta =
+      snapshot.studentExtraMetaMap || readStudentExtraMetaMap();
+    const mergedCustomScores =
+      snapshot.customParamScoresMap || readCustomParamScoresMap();
+
+    if (snapshot.evaluations) {
+      snapshot.evaluations = applyCustomScoresToEvaluations(
+        snapshot.evaluations,
+        mergedCustomScores
+      );
+      if (snapshot.evaluations.length > 0) {
+        writeStorage(STORAGE_KEYS.evaluations, snapshot.evaluations);
+      }
+    }
+    if (snapshot.students) {
+      snapshot.students = applyMetaToStudents(
+        snapshot.students,
+        mergedBirthDates,
+        mergedKuManual,
+        mergedExtraMeta
+      ).sort((a, b) => (a.no_urut ?? 999999) - (b.no_urut ?? 999999));
+      if (snapshot.students.length > 0) {
+        writeStorage(STORAGE_KEYS.students, snapshot.students);
+      }
+    }
+    if (snapshot.coachProfiles) {
+      snapshot.coachProfiles = applyMetaToCoaches(
+        snapshot.coachProfiles,
+        mergedBirthDates
+      );
+      if (snapshot.coachProfiles.length > 0) {
+        writeStorage(STORAGE_KEYS.coachProfiles, snapshot.coachProfiles);
+      }
+    }
+    if (snapshot.personnel) {
+      snapshot.personnel = applyMetaToPersonnel(
+        snapshot.personnel,
+        mergedBirthDates,
+        mergedPhones
+      );
+      if (snapshot.personnel.length > 0) {
+        writeStorage(STORAGE_KEYS.personnel, snapshot.personnel);
+      }
     }
 
     return snapshot;
+  },
+
+  async syncCsvArsipStudentsToSupabase(
+    remoteSnapshot: RemoteSnapshot
+  ): Promise<Student[] | null> {
+    if (!isSupabaseConfigured) {
+      return null;
+    }
+    const remoteEmpty =
+      remoteSnapshot.students !== undefined && remoteSnapshot.students.length === 0;
+    const remoteHasAnyCsvStudent = Boolean(
+      remoteSnapshot.students?.some((s) => SEED_STUDENT_BY_ID.has(s.nomor_id))
+    );
+    if (remoteSnapshot.csvArsipSgbaV2Synced && !remoteEmpty && remoteHasAnyCsvStudent) {
+      return null;
+    }
+    if (remoteSnapshot.students === undefined) return null;
+
+    const birthEntries: Record<string, string> = {
+      ...(remoteSnapshot.birthDatesMap || readStringMap(STORAGE_KEYS.birthDatesMap)),
+    };
+    const extraEntries: Record<string, StudentExtraMeta> = {
+      ...(remoteSnapshot.studentExtraMetaMap || readStudentExtraMetaMap()),
+    };
+
+    SEED_STUDENTS.forEach((s) => {
+      if (s.tanggal_lahir && !birthEntries[`stu:${s.nomor_id}`]) {
+        birthEntries[`stu:${s.nomor_id}`] = s.tanggal_lahir;
+      }
+      if (!extraEntries[s.nomor_id]) {
+        extraEntries[s.nomor_id] = {
+          no_urut: s.no_urut,
+          kelas: s.kelas || '',
+          nama_jersey: s.nama_jersey || '',
+          size_jersey: s.size_jersey || '',
+        };
+      }
+    });
+
+    writeStorage(STORAGE_KEYS.birthDatesMap, birthEntries);
+    writeStorage(STORAGE_KEYS.studentExtraMeta, extraEntries);
+
+    const okStudents = await this.upsertStudents(SEED_STUDENTS);
+    if (!okStudents) return null;
+
+    await Promise.allSettled([
+      this.upsertAppSetting('birth_dates_map', birthEntries),
+      this.upsertAppSetting('student_extra_meta_map', extraEntries),
+      this.upsertAppSetting('csv_arsip_sgba_v2_synced', {
+        synced_at: new Date().toISOString(),
+        total_students: SEED_STUDENTS.length,
+      }),
+    ]);
+
+    return this.fetchStudents();
+  },
+
+  /**
+   * Non-destructively integrates the 294 CSV students AND all related operational tables
+   * (evaluations, documents, tuition payments, attendance logs) with the existing Supabase database.
+   * Existing user records are never deleted or overwritten; missing linked records for the 294
+   * students are added idempotently via upsert.
+   */
+  async syncFullDatabaseIntegrationToSupabase(
+    localData: LocalAcademyDataset,
+    remoteSnapshot: RemoteSnapshot
+  ): Promise<{
+    students?: Student[];
+    evaluations?: Evaluation[];
+    documents?: StudentDocument[];
+    payments?: TuitionPayment[];
+    attendanceLogs?: AttendanceLog[];
+  }> {
+    if (!isSupabaseConfigured) return {};
+
+    const result: {
+      students?: Student[];
+      evaluations?: Evaluation[];
+      documents?: StudentDocument[];
+      payments?: TuitionPayment[];
+      attendanceLogs?: AttendanceLog[];
+    } = {};
+
+    // 1. Ensure the 294 CSV students + metadata maps are present in Supabase
+    const syncedStudents = await this.syncCsvArsipStudentsToSupabase(remoteSnapshot);
+    const activeStudents =
+      syncedStudents && syncedStudents.length > 0
+        ? syncedStudents
+        : remoteSnapshot.students && remoteSnapshot.students.length > 0
+          ? remoteSnapshot.students
+          : localData.students;
+
+    if (syncedStudents && syncedStudents.length > 0) {
+      result.students = syncedStudents;
+    }
+
+    const csvIdSet = new Set(SEED_STUDENTS.map((s) => s.nomor_id));
+    const tasks: Array<Promise<void>> = [];
+    let syncedEvaluations = false;
+    let syncedDocuments = false;
+    let syncedPayments = false;
+    let syncedAttendance = false;
+
+    // 2. Evaluations: hydrate & upsert if remote has 0 evaluations matching the 294 CSV students
+    const remoteEvals = remoteSnapshot.evaluations;
+    const remoteHasCsvEvals = Boolean(
+      remoteEvals?.some(
+        (e) =>
+          csvIdSet.has(e.nomor_id) &&
+          e.tahun_ajaran === DEFAULT_ACADEMIC_YEAR &&
+          e.quarter === DEFAULT_QUARTER
+      )
+    );
+    if (remoteEvals !== undefined && !remoteHasCsvEvals) {
+      const toUpload = localData.evaluations.filter((e) => csvIdSet.has(e.nomor_id));
+      if (toUpload.length > 0) {
+        tasks.push(
+          this.upsertEvaluations(toUpload).then((ok) => {
+            syncedEvaluations = ok;
+          })
+        );
+      }
+    }
+
+    // 3. Student Documents: hydrate & upsert if remote has 0 documents matching the 294 CSV students
+    const remoteDocs = remoteSnapshot.documents;
+    const remoteHasCsvDocs = Boolean(
+      remoteDocs?.some((d) => csvIdSet.has(d.nomor_id))
+    );
+    if (remoteDocs !== undefined && !remoteHasCsvDocs) {
+      const toUpload = localData.documents.filter((d) => csvIdSet.has(d.nomor_id));
+      if (toUpload.length > 0) {
+        tasks.push(
+          this.upsertDocuments(toUpload).then((ok) => {
+            syncedDocuments = ok;
+          })
+        );
+      }
+    }
+
+    // 4. Tuition Payments: hydrate & upsert if remote has 0 current-year payments matching the 294 CSV students
+    const remotePayments = remoteSnapshot.payments;
+    const remoteHasCsvPayments = Boolean(
+      remotePayments?.some((p) => csvIdSet.has(p.nomor_id) && p.tahun === CURRENT_YEAR)
+    );
+    if (remotePayments !== undefined && !remoteHasCsvPayments) {
+      const toUpload = localData.payments.filter((p) => csvIdSet.has(p.nomor_id));
+      if (toUpload.length > 0) {
+        tasks.push(
+          this.upsertTuitionPayments(toUpload).then((res) => {
+            syncedPayments = res.syncedToSupabase;
+          })
+        );
+      }
+    }
+
+    // 5. Attendance Logs: hydrate & upsert if remote has 0 logs matching the 294 CSV students
+    const remoteLogs = remoteSnapshot.attendanceLogs;
+    const remoteHasCsvLogs = Boolean(
+      remoteLogs?.some((l) => csvIdSet.has(l.nomor_id))
+    );
+    if (remoteLogs !== undefined && !remoteHasCsvLogs) {
+      const toUpload = localData.attendanceLogs.filter((l) => csvIdSet.has(l.nomor_id));
+      if (toUpload.length > 0) {
+        tasks.push(
+          this.upsertAttendanceLogs(toUpload).then((ok) => {
+            syncedAttendance = ok;
+          })
+        );
+      }
+    }
+
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks);
+    }
+
+    const [freshEvals, freshDocs, freshPayments, freshLogs] = await Promise.allSettled([
+      syncedEvaluations ? this.fetchEvaluations() : Promise.resolve(null),
+      syncedDocuments ? this.fetchDocuments() : Promise.resolve(null),
+      syncedPayments ? this.fetchTuitionPayments() : Promise.resolve(null),
+      syncedAttendance ? this.fetchAttendanceLogs() : Promise.resolve(null),
+    ]);
+
+    if (freshEvals.status === 'fulfilled' && freshEvals.value && freshEvals.value.length > 0) {
+      result.evaluations = freshEvals.value;
+    } else if (!remoteHasCsvEvals && remoteEvals !== undefined) {
+      result.evaluations = hydrateEvaluations(remoteEvals, activeStudents);
+    }
+
+    if (freshDocs.status === 'fulfilled' && freshDocs.value && freshDocs.value.length > 0) {
+      result.documents = freshDocs.value;
+    } else if (!remoteHasCsvDocs && remoteDocs !== undefined) {
+      result.documents = hydrateDocuments(remoteDocs, activeStudents);
+    }
+
+    if (
+      freshPayments.status === 'fulfilled' &&
+      freshPayments.value &&
+      freshPayments.value.length > 0
+    ) {
+      result.payments = freshPayments.value;
+    } else if (!remoteHasCsvPayments && remotePayments !== undefined) {
+      result.payments = hydratePayments(remotePayments, activeStudents);
+    }
+
+    if (freshLogs.status === 'fulfilled' && freshLogs.value && freshLogs.value.length > 0) {
+      result.attendanceLogs = freshLogs.value;
+    } else if (!remoteHasCsvLogs && remoteLogs !== undefined) {
+      result.attendanceLogs = hydrateAttendanceLogs(remoteLogs, activeStudents);
+    }
+
+    if (
+      !remoteSnapshot.csvArsipSgbaV2FullIntegrated &&
+      (syncedStudents ||
+        syncedEvaluations ||
+        syncedDocuments ||
+        syncedPayments ||
+        syncedAttendance ||
+        (remoteHasCsvEvals && remoteHasCsvDocs && remoteHasCsvPayments))
+    ) {
+      await this.upsertAppSetting('csv_arsip_sgba_v2_full_integrated', {
+        integrated_at: new Date().toISOString(),
+        total_students: activeStudents.length,
+      });
+    }
+
+    return result;
   },
 
   /**
@@ -1255,27 +2346,160 @@ export const academyService = {
   // =========================================================================
 
   async upsertStudents(students: Student[]): Promise<boolean> {
-    return supabaseUpsert(
-      SUPABASE_TABLES.students,
-      students.map((s) => ({
-        id: s.id,
+    if (!isSupabaseConfigured || students.length === 0) return false;
+
+    const toCoreRow = (
+      s: Student,
+      includeId: boolean,
+      safePositiveYear = false,
+      legacyStatusCompat = false
+    ) => {
+      const yearVal =
+        safePositiveYear && (!s.tahun_kelahiran || s.tahun_kelahiran <= 1990)
+          ? 2014
+          : s.tahun_kelahiran;
+      const ageVal = safePositiveYear && (!s.umur || s.umur <= 0) ? 12 : s.umur;
+      const normalizedStatus = normalizeStudentStatus(s.status_aktif);
+      const dbStatus =
+        legacyStatusCompat && normalizedStatus === 'Tidak Aktif'
+          ? 'Draft/Placeholder'
+          : normalizedStatus;
+      const base: Record<string, unknown> = {
         nomor_id: s.nomor_id,
-        nomor_punggung: s.nomor_punggung,
+        nomor_punggung: s.nomor_punggung || '',
         nama: s.nama,
-        tahun_kelahiran: s.tahun_kelahiran,
-        umur: s.umur,
+        tahun_kelahiran: yearVal,
+        umur: ageVal,
         gender: s.gender,
         kelompok: s.kelompok,
-        kelompok_awal: s.kelompok_awal,
-        status_aktif: s.status_aktif,
-        posisi: s.posisi ?? null,
-        tinggi_cm: s.tinggi_cm ?? null,
-        berat_kg: s.berat_kg ?? null,
-        no_whatsapp: s.no_whatsapp ?? null,
-        catatan_data: s.catatan_data ?? null,
-      })),
-      'id'
+        kelompok_awal: s.kelompok_awal || s.kelompok,
+        status_aktif: dbStatus,
+      };
+      if (includeId) base.id = s.id;
+      return base;
+    };
+
+    const toFullRow = (
+      s: Student,
+      includeId: boolean,
+      safePositiveYear = false,
+      legacyStatusCompat = false
+    ) => ({
+      ...toCoreRow(s, includeId, safePositiveYear, legacyStatusCompat),
+      posisi: s.posisi ?? null,
+      tinggi_cm: s.tinggi_cm ?? null,
+      berat_kg: s.berat_kg ?? null,
+      no_whatsapp: s.no_whatsapp ?? null,
+      catatan_data: s.catatan_data ?? null,
+    });
+
+    const toExtendedRow = (
+      s: Student,
+      includeId: boolean,
+      safePositiveYear = false,
+      legacyStatusCompat = false
+    ) => ({
+      ...toFullRow(s, includeId, safePositiveYear, legacyStatusCompat),
+      no_urut: s.no_urut ?? null,
+      tanggal_lahir: s.tanggal_lahir ?? null,
+      kelas: s.kelas ?? null,
+      nama_jersey: s.nama_jersey ?? null,
+      size_jersey: s.size_jersey ?? null,
+      ku_manual: s.ku_manual ?? null,
+    });
+
+    const hasInactive = students.some(
+      (s) => normalizeStudentStatus(s.status_aktif) === 'Tidak Aktif'
     );
+    const compatModes = hasInactive ? [false, true] : [false];
+
+    for (const legacyCompat of compatModes) {
+      // Attempt 0a: Extended columns (native CSV fields + birth date + ku_manual) with on_conflict=id
+      if (
+        await supabaseUpsert(
+          SUPABASE_TABLES.students,
+          students.map((s) => toExtendedRow(s, true, false, legacyCompat)),
+          'id',
+          50
+        )
+      ) {
+        return true;
+      }
+
+      // Attempt 0b: Extended columns omitting id with on_conflict=nomor_id
+      if (
+        await supabaseUpsert(
+          SUPABASE_TABLES.students,
+          students.map((s) => toExtendedRow(s, false, false, legacyCompat)),
+          'nomor_id',
+          50
+        )
+      ) {
+        return true;
+      }
+
+      // Attempt 1: Full columns with on_conflict=id (existing SGBA schema without new optional columns)
+      if (
+        await supabaseUpsert(
+          SUPABASE_TABLES.students,
+          students.map((s) => toFullRow(s, true, false, legacyCompat)),
+          'id',
+          50
+        )
+      ) {
+        return true;
+      }
+
+      // Attempt 2: Full columns omitting id with on_conflict=nomor_id
+      if (
+        await supabaseUpsert(
+          SUPABASE_TABLES.students,
+          students.map((s) => toFullRow(s, false, false, legacyCompat)),
+          'nomor_id',
+          50
+        )
+      ) {
+        return true;
+      }
+
+      // Attempt 3: Core columns with on_conflict=id (handles older tables without optional columns)
+      if (
+        await supabaseUpsert(
+          SUPABASE_TABLES.students,
+          students.map((s) => toCoreRow(s, true, false, legacyCompat)),
+          'id',
+          50
+        )
+      ) {
+        return true;
+      }
+
+      // Attempt 4: Core columns omitting id with on_conflict=nomor_id
+      if (
+        await supabaseUpsert(
+          SUPABASE_TABLES.students,
+          students.map((s) => toCoreRow(s, false, false, legacyCompat)),
+          'nomor_id',
+          50
+        )
+      ) {
+        return true;
+      }
+
+      // Attempt 5: Safe positive year/age fallback
+      if (
+        await supabaseUpsert(
+          SUPABASE_TABLES.students,
+          students.map((s) => toCoreRow(s, false, true, legacyCompat)),
+          'nomor_id',
+          50
+        )
+      ) {
+        return true;
+      }
+    }
+
+    return false;
   },
 
   async deleteStudentRecord(id: string): Promise<boolean> {
@@ -1483,23 +2707,44 @@ export const academyService = {
   },
 
   async upsertAttendanceLogs(logs: AttendanceLog[]): Promise<boolean> {
-    return supabaseUpsert(
-      SUPABASE_TABLES.attendanceLogs,
-      logs.map((log) => ({
-        id: log.id,
-        tanggal: log.tanggal,
-        waktu_wib: log.waktu_wib,
-        nomor_id: log.nomor_id,
-        nama_siswa: log.nama_siswa,
-        kelompok: log.kelompok,
-        status: log.status,
-        pencatat: log.pencatat,
-        alasan_izin: log.alasan_izin ?? null,
-        catatan_izin: log.catatan_izin ?? null,
-        created_at: log.created_at || new Date().toISOString(),
-      })),
-      'id'
-    );
+    if (logs.length === 0) return false;
+    const buildPayload = (legacySakitCompat: boolean) =>
+      logs.map((log) => {
+        const useCompat = legacySakitCompat && log.status === 'Sakit';
+        return {
+          id: log.id,
+          tanggal: log.tanggal,
+          waktu_wib: log.waktu_wib,
+          nomor_id: log.nomor_id,
+          nama_siswa: log.nama_siswa,
+          kelompok: log.kelompok,
+          status: useCompat ? 'Izin' : log.status,
+          pencatat: log.pencatat,
+          alasan_izin: useCompat ? LEGACY_SAKIT_MARKER : (log.alasan_izin ?? null),
+          catatan_izin: log.catatan_izin ?? null,
+          created_at: log.created_at || new Date().toISOString(),
+        };
+      });
+
+    if (
+      await supabaseUpsert(
+        SUPABASE_TABLES.attendanceLogs,
+        buildPayload(false),
+        'id'
+      )
+    ) {
+      return true;
+    }
+
+    if (logs.some((l) => l.status === 'Sakit')) {
+      return supabaseUpsert(
+        SUPABASE_TABLES.attendanceLogs,
+        buildPayload(true),
+        'id'
+      );
+    }
+
+    return false;
   },
 
   async upsertAttendanceLog(log: AttendanceLog): Promise<boolean> {
@@ -1557,25 +2802,49 @@ export const academyService = {
   async upsertCoachPayrollRecords(
     records: CoachPayrollRecord[]
   ): Promise<boolean> {
+    if (records.length === 0) return false;
+    const basePayload = records.map((r) => ({
+      id: r.id,
+      unique_key: r.unique_key,
+      coach_id: r.coach_id,
+      coach_name: r.coach_name,
+      bulan: r.bulan,
+      tahun: r.tahun,
+      jumlah_hadir: r.jumlah_hadir,
+      fee_per_coming: r.fee_per_coming,
+      total_gaji: r.total_gaji,
+      status: r.status,
+      tanggal_bayar: r.tanggal_bayar ?? null,
+      referensi_transfer: encodeNonRutinRef(r),
+      catatan: r.catatan ?? null,
+    }));
+
+    const extendedPayload = records.map((r, idx) => ({
+      ...basePayload[idx],
+      kategori: normalizeCoachPaymentCategory(r.kategori, r.unique_key),
+      judul_kegiatan: r.judul_kegiatan ?? null,
+      tanggal_kegiatan: r.tanggal_kegiatan ?? null,
+    }));
+
+    if (
+      await supabaseUpsert(
+        SUPABASE_TABLES.coachPayroll,
+        extendedPayload,
+        'unique_key'
+      )
+    ) {
+      return true;
+    }
+
     return supabaseUpsert(
       SUPABASE_TABLES.coachPayroll,
-      records.map((r) => ({
-        id: r.id,
-        unique_key: r.unique_key,
-        coach_id: r.coach_id,
-        coach_name: r.coach_name,
-        bulan: r.bulan,
-        tahun: r.tahun,
-        jumlah_hadir: r.jumlah_hadir,
-        fee_per_coming: r.fee_per_coming,
-        total_gaji: r.total_gaji,
-        status: r.status,
-        tanggal_bayar: r.tanggal_bayar ?? null,
-        referensi_transfer: r.referensi_transfer ?? null,
-        catatan: r.catatan ?? null,
-      })),
+      basePayload,
       'unique_key'
     );
+  },
+
+  async deleteCoachPayrollRecord(id: string): Promise<boolean> {
+    return supabaseDelete(SUPABASE_TABLES.coachPayroll, 'id', id);
   },
 
   async upsertAppSetting(key: string, value: unknown): Promise<boolean> {
@@ -1855,10 +3124,29 @@ export const academyService = {
           if (snap.coachPayroll && snap.coachPayroll.length > 0) {
             handlers.onCoachPayroll?.(snap.coachPayroll);
           }
-          if (snap.visibleReportParams || snap.waAutoConfig) {
+          if (
+            snap.visibleReportParams ||
+            snap.customReportParams ||
+            snap.customParamScoresMap ||
+            snap.waAutoConfig ||
+            snap.birthDatesMap ||
+            snap.kuManualMap ||
+            snap.personnelPhonesMap ||
+            snap.studentExtraMetaMap ||
+            snap.dispensationState ||
+            snap.curriculumState
+          ) {
             handlers.onAppSettings?.({
               visibleReportParams: snap.visibleReportParams,
+              customReportParams: snap.customReportParams,
+              customParamScoresMap: snap.customParamScoresMap,
               waAutoConfig: snap.waAutoConfig,
+              birthDatesMap: snap.birthDatesMap,
+              kuManualMap: snap.kuManualMap,
+              personnelPhonesMap: snap.personnelPhonesMap,
+              studentExtraMetaMap: snap.studentExtraMetaMap,
+              dispensationState: snap.dispensationState,
+              curriculumState: snap.curriculumState,
             });
           }
         })

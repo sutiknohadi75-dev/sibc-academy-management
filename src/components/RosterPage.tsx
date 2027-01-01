@@ -76,8 +76,17 @@ export const RosterPage: React.FC<RosterPageProps> = ({
   const [tahunAjaran, setTahunAjaran] = useState<string>(DEFAULT_ACADEMIC_YEAR);
   const [quarter, setQuarter] = useState<Quarter>(DEFAULT_QUARTER);
   const [positionFilter, setPositionFilter] = useState<string>('ALL');
+  const [kelasFilter, setKelasFilter] = useState<string>('ALL');
   const [limitCount, setLimitCount] = useState<number>(12);
   const [showAll, setShowAll] = useState<boolean>(false);
+
+  const availableClasses = useMemo(() => {
+    const set = new Set<string>();
+    students.forEach((s) => {
+      if (s.kelas?.trim()) set.add(s.kelas.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [students]);
 
   // Selectable Report Card parameter choices (multi-select)
   const [selectedParams, setSelectedParams] = useState<SkillParamKey[]>(() =>
@@ -165,6 +174,7 @@ export const RosterPage: React.FC<RosterPageProps> = ({
     const kuStudents = students.filter((s) => {
       if (s.status_aktif !== 'Aktif' || s.kelompok !== selectedKu) return false;
       if (positionFilter !== 'ALL' && s.posisi !== positionFilter) return false;
+      if (kelasFilter !== 'ALL' && (s.kelas || '') !== kelasFilter) return false;
       return true;
     });
 
@@ -222,6 +232,7 @@ export const RosterPage: React.FC<RosterPageProps> = ({
     students,
     selectedKu,
     positionFilter,
+    kelasFilter,
     evalMap,
     tahunAjaran,
     quarter,
@@ -421,8 +432,8 @@ export const RosterPage: React.FC<RosterPageProps> = ({
           </div>
         </div>
 
-        {/* Core Filters: KU, Tahun Ajaran, Quarter, Posisi */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Core Filters: KU, Kelas, Tahun Ajaran, Quarter, Posisi */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
               Kelompok Umur (KU)
@@ -435,6 +446,24 @@ export const RosterPage: React.FC<RosterPageProps> = ({
               {AGE_GROUPS.map((ku) => (
                 <option key={ku} value={ku}>
                   {ku}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              Filter Kelas
+            </label>
+            <select
+              value={kelasFilter}
+              onChange={(e) => setKelasFilter(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#C8232C]"
+            >
+              <option value="ALL">Semua Kelas</option>
+              {availableClasses.map((kls) => (
+                <option key={kls} value={kls}>
+                  {kls}
                 </option>
               ))}
             </select>

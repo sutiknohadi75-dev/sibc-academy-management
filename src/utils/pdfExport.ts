@@ -7,9 +7,11 @@ import type {
   AttendanceLog,
   CoachAttendanceLog,
   CoachProfile,
+  CustomReportParameter,
   Evaluation,
   Personnel,
   Quarter,
+  SkillCategoryId,
   SkillParamKey,
   Student,
   StudentPhotoMap,
@@ -18,10 +20,12 @@ import type {
 import { ALL_SKILL_PARAM_KEYS, DEFAULT_MONTHLY_FEE, QUARTERS } from '../types';
 import {
   calculateBMI,
+  formatBirthDateDisplay,
+  formatDynamicAge,
   formatIndonesianDate,
   getAttendancePercent,
   getAverageLevel,
-  getCategoryAverage,
+  getEffectiveKuInfo,
   getLevelStyle,
   getScoreLevel,
   getSemesterFromQuarter,
@@ -355,18 +359,17 @@ export interface ReportCardPdfInput {
   currentEval?: Evaluation;
   quarterEvals: (Evaluation | undefined)[];
   visibleReportParams: SkillParamKey[];
+  customReportParams?: CustomReportParameter[];
   permitLogs: AttendanceLog[];
 }
 
-const CATEGORY_CARTOON_MAP: Record<
-  'PASS' | 'DRIBBLE' | 'SHOOT' | 'ABILITY' | 'MENTALITY',
-  string
-> = {
+const CATEGORY_CARTOON_MAP: Record<SkillCategoryId, string> = {
   PASS: SKILL_CATEGORY_IMAGES.passing,
   DRIBBLE: SKILL_CATEGORY_IMAGES.dribbling,
   SHOOT: SKILL_CATEGORY_IMAGES.shooting,
   ABILITY: SKILL_CATEGORY_IMAGES.ability,
   MENTALITY: SKILL_CATEGORY_IMAGES.mentality,
+  CUSTOM: SKILL_CATEGORY_IMAGES.ability,
 };
 
 export async function downloadReportCardPdf(input: ReportCardPdfInput): Promise<string> {
@@ -378,6 +381,7 @@ export async function downloadReportCardPdf(input: ReportCardPdfInput): Promise<
     currentEval,
     quarterEvals,
     visibleReportParams,
+    customReportParams = [],
     permitLogs,
   } = input;
 
@@ -409,20 +413,74 @@ export async function downloadReportCardPdf(input: ReportCardPdfInput): Promise<
 
   // Biodata + Barcode Box
   const activeParamSet = new Set(
-    visibleReportParams.length > 0 ? visibleReportParams : ALL_SKILL_PARAM_KEYS
+    visibleReportParams.length > 0 || customReportParams.some((p) => p.visible)
+      ? visibleReportParams
+      : ALL_SKILL_PARAM_KEYS
   );
-  const visibleCategories = SKILL_CATEGORIES.map((cat) => ({
-    ...cat,
-    params: cat.params.filter((p) => activeParamSet.has(p.key)),
-  })).filter((cat) => cat.params.length > 0);
-  const visibleKeys = visibleCategories.flatMap((c) => c.params.map((p) => p.key));
 
-  const maxVisiblePoints = visibleKeys.length * 10;
+  interface PdfParamItem {
+    id: string;
+    shortLabel: string;
+    isCustom: boolean;
+    builtInKey?: SkillParamKey;
+  }
+  interface PdfCategoryGroup {
+    id: SkillCategoryId;
+    label: string;
+    params: PdfParamItem[];
+  }
+
+  const getItemScore = (ev: Evaluation | undefined, item: PdfParamItem): number => {
+    if (!ev) return 0;
+    if (item.isCustom) return Number(ev.custom_scores?.[item.id] ?? 0) || 0;
+    return item.builtInKey ? Number(ev[item.builtInKey] || 0) : 0;
+  };
+
+  const visibleCategories: PdfCategoryGroup[] = SKILL_CATEGORIES.map((cat) => ({
+    id: cat.id as SkillCategoryId,
+    label: cat.label,
+    params: [
+      ...cat.params
+        .filter((p) => activeParamSet.has(p.key))
+        .map((p) => ({
+          id: p.key,
+          shortLabel: p.shortLabel,
+          isCustom: false,
+          builtInKey: p.key,
+        })),
+      ...customReportParams
+        .filter((cp) => cp.visible && cp.category === cat.id)
+        .map((cp) => ({
+          id: cp.id,
+          shortLabel: cp.shortLabel,
+          isCustom: true,
+        })),
+    ],
+  })).filter((cat) => cat.params.length > 0);
+
+  const standaloneCustomParams: PdfParamItem[] = customReportParams
+    .filter((cp) => cp.visible && cp.category === 'CUSTOM')
+    .map((cp) => ({
+      id: cp.id,
+      shortLabel: cp.shortLabel,
+      isCustom: true,
+    }));
+  if (standaloneCustomParams.length > 0) {
+    visibleCategories.push({
+      id: 'CUSTOM',
+      label: 'TAMBAHAN',
+      params: standaloneCustomParams,
+    });
+  }
+
+  const visibleItems = visibleCategories.flatMap((c) => c.params);
+
+  const maxVisiblePoints = visibleItems.length * 10;
   const totalVisiblePoints = currentEval
-    ? visibleKeys.reduce((sum, key) => sum + Number(currentEval[key] || 0), 0)
+    ? visibleItems.reduce((sum, item) => sum + getItemScore(currentEval, item), 0)
     : 0;
   const avgScore =
-    currentEval && visibleKeys.length > 0 ? totalVisiblePoints / visibleKeys.length : 0;
+    currentEval && visibleItems.length > 0 ? totalVisiblePoints / visibleItems.length : 0;
   const overallLevel = currentEval ? getAverageLevel(avgScore) : 'BEGINNER';
   const overallStyle = getLevelStyle(overallLevel);
   const attendancePct = currentEval
@@ -451,15 +509,39 @@ export async function downloadReportCardPdf(input: ReportCardPdfInput): Promise<
     doc.text(val, x, fy + 3.8);
   };
 
-  drawField(col1X, y + 4.8, 'Nomor ID', student.nomor_id, NAVY);
+  drawField(col1X, y + 4.8, 'No Induk', student.nomor_id, NAVY);
   drawField(col2X, y + 4.8, 'Nama Lengkap', student.nama.slice(0, 34), SLATE_900);
+  const kuInfoPdf = getEffectiveKuInfo(student);
+  const jerseyBadge = [
+    student.nomor_punggung ? `#${student.nomor_punggung}` : '-',
+    student.nama_jersey || '',
+    student.size_jersey ? `(${student.size_jersey})` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const birthPdfLabel = student.tanggal_lahir
+    ? formatBirthDateDisplay(student.tanggal_lahir)
+    : student.tahun_kelahiran > 1920
+      ? `Th. ${student.tahun_kelahiran}`
+      : 'Belum diatur';
   drawField(
     col1X,
     y + 13.2,
-    'No. Punggung / Usia',
-    `#${student.nomor_punggung} · ${student.umur} th (${student.tahun_kelahiran})`
+    'Jersey / Usia',
+    `${jerseyBadge} · ${formatDynamicAge(
+      student.tanggal_lahir,
+      new Date(),
+      '-',
+      student.tahun_kelahiran
+    )} (${birthPdfLabel})`
   );
-  drawField(col2X, y + 13.2, 'Kelompok (KU)', `${student.kelompok} (${student.gender})`, RED);
+  drawField(
+    col2X,
+    y + 13.2,
+    'Kelas / Kelompok (KU)',
+    `${student.kelas ? `${student.kelas} · ` : ''}${student.kelompok}${kuInfoPdf.effectiveKu !== '-' ? ` · ${kuInfoPdf.effectiveKu}` : ''} (${student.gender})`,
+    RED
+  );
   drawField(col3X, y + 13.2, 'Posisi Pemain', student.posisi || 'Belum diatur', NAVY);
 
   doc.setDrawColor(...SLATE_200);
@@ -508,11 +590,14 @@ export async function downloadReportCardPdf(input: ReportCardPdfInput): Promise<
   visibleCategories.forEach((cat) => {
     const qTrend = QUARTERS.map((q, idx) => {
       const ev = quarterEvals[idx];
-      return `${q}: ${ev ? getCategoryAverage(ev, cat.id).toFixed(1) : '-'}`;
+      if (!ev || cat.params.length === 0) return `${q}: -`;
+      const catAvg =
+        cat.params.reduce((sum, p) => sum + getItemScore(ev, p), 0) / cat.params.length;
+      return `${q}: ${catAvg.toFixed(1)}`;
     }).join('\n');
 
     cat.params.forEach((param, pIdx) => {
-      const score = currentEval ? Number(currentEval[param.key] || 0) : 0;
+      const score = getItemScore(currentEval, param);
       const level = getScoreLevel(score);
       const style = getLevelStyle(level);
 
@@ -650,7 +735,7 @@ export async function downloadReportCardPdf(input: ReportCardPdfInput): Promise<
     doc.setFontSize(8);
     doc.setTextColor(203, 213, 225);
     doc.text(
-      `Rata-rata: ${avgScore.toFixed(2)} / 10.00 (${visibleKeys.length} parameter)`,
+      `Rata-rata: ${avgScore.toFixed(2)} / 10.00 (${visibleItems.length} parameter)`,
       marginX + contentW - 4,
       y + 6,
       { align: 'right' }
@@ -874,13 +959,25 @@ export async function downloadAnnualTuitionPdf(
     doc.text(val, x, iy + 4);
   };
 
-  drawInfo(marginX + 4, y + 4.8, 'Nomor ID', student.nomor_id, NAVY);
+  drawInfo(marginX + 4, y + 4.8, 'No Induk', student.nomor_id, NAVY);
   drawInfo(marginX + 44, y + 4.8, 'Nama Lengkap Siswa', student.nama.slice(0, 38), SLATE_900);
-  drawInfo(marginX + 140, y + 4.8, 'No. Punggung', `#${student.nomor_punggung}`, SLATE_900);
+  drawInfo(
+    marginX + 140,
+    y + 4.8,
+    'No Jersey',
+    student.nomor_punggung ? `#${student.nomor_punggung}` : '-',
+    SLATE_900
+  );
 
-  drawInfo(marginX + 4, y + 14, 'Kelompok Umur (KU)', student.kelompok, RED);
-  drawInfo(marginX + 44, y + 14, 'Posisi', student.posisi || '-', SLATE_900);
-  drawInfo(marginX + 94, y + 14, 'No. WhatsApp', student.no_whatsapp || '-', SLATE_900);
+  drawInfo(
+    marginX + 4,
+    y + 14,
+    'Kelas / KU',
+    `${student.kelas ? `${student.kelas} · ` : ''}${student.kelompok}`,
+    RED
+  );
+  drawInfo(marginX + 54, y + 14, 'Posisi', student.posisi || '-', SLATE_900);
+  drawInfo(marginX + 96, y + 14, 'No. WhatsApp', student.no_whatsapp || '-', SLATE_900);
   drawInfo(marginX + 140, y + 14, 'Tahun Laporan', String(selectedYear), NAVY);
 
   y += bioH + 5;
@@ -1232,8 +1329,11 @@ export async function downloadCoachPayrollSlipPdf(options: {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(...SLATE_500);
+  const isManualSlip = row.totalBayar !== row.jumlahHadir * row.feePerComing;
   doc.text(
-    `TOTAL HONORARIUM DITERIMA (${row.jumlahHadir} × ${formatRupiah(row.feePerComing)})`,
+    isManualSlip
+      ? `TOTAL HONORARIUM DITERIMA (NOMINAL MANUAL · ${row.jumlahHadir} SESI)`
+      : `TOTAL HONORARIUM DITERIMA (${row.jumlahHadir} × ${formatRupiah(row.feePerComing)})`,
     marginX + 4.5,
     y + 6
   );
@@ -1435,7 +1535,15 @@ async function drawStudentIdCardOnDoc(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
   doc.setTextColor(...SLATE_700);
-  const posLine = `${student.posisi || 'Atlet SGBA'} · ${student.gender} (${student.umur} th)`;
+  const kuCardInfo = getEffectiveKuInfo(student);
+  const posLine = `${student.kelas ? `${student.kelas} · ` : ''}${
+    kuCardInfo.effectiveKu !== '-' ? `${kuCardInfo.effectiveKu} · ` : ''
+  }${student.gender === 'Putri' ? 'P' : 'L'} (${formatDynamicAge(
+    student.tanggal_lahir,
+    new Date(),
+    '-',
+    student.tahun_kelahiran
+  )})`;
   doc.text(posLine.slice(0, 34), infoX, bodyY + 21);
 
   // Barcode footer strip
@@ -1874,6 +1982,9 @@ export interface FinancialMonthlyTuitionRow {
 export interface FinancialMonthlyPayrollRow {
   coachName: string;
   barcodeCode: string;
+  kategori?: 'rutin' | 'private' | 'event';
+  judulKegiatan?: string;
+  tanggalKegiatan?: string;
   jumlahHadir: number;
   feePerComing: number;
   totalGaji: number;
@@ -1890,6 +2001,10 @@ export interface FinancialMonthlyPdfInput {
   totalPayrollPaid: number;
   totalPayrollPending: number;
   totalPayrollAll: number;
+  rutinPaid?: number;
+  nonRutinPaid?: number;
+  privatePaid?: number;
+  eventPaid?: number;
   netCashBalance: number;
   netAccruedBalance: number;
   tuitionRows: FinancialMonthlyTuitionRow[];
@@ -1912,6 +2027,23 @@ export async function downloadFinancialReportMonthlyPdf(
     tuitionRows,
     payrollRows,
   } = input;
+
+  const computedRutinPaid =
+    input.rutinPaid ??
+    payrollRows
+      .filter((r) => (!r.kategori || r.kategori === 'rutin') && r.status === 'Lunas')
+      .reduce((sum, r) => sum + r.totalGaji, 0);
+  const computedPrivatePaid =
+    input.privatePaid ??
+    payrollRows
+      .filter((r) => r.kategori === 'private' && r.status === 'Lunas')
+      .reduce((sum, r) => sum + r.totalGaji, 0);
+  const computedEventPaid =
+    input.eventPaid ??
+    payrollRows
+      .filter((r) => r.kategori === 'event' && r.status === 'Lunas')
+      .reduce((sum, r) => sum + r.totalGaji, 0);
+  const computedNonRutinPaid = input.nonRutinPaid ?? computedPrivatePaid + computedEventPaid;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -1944,23 +2076,28 @@ export async function downloadFinancialReportMonthlyPdf(
         formatRupiah(totalIncome),
       ],
       [
-        'B. Pengeluaran Payroll Pelatih (Lunas)',
-        'Realisasi kas keluar honorarium pelatih berstatus Lunas',
-        `- ${formatRupiah(totalPayrollPaid)}`,
+        'B1. Payroll Latihan Rutin (Lunas)',
+        'Realisasi kas keluar honorarium latihan rutin berstatus Lunas',
+        `- ${formatRupiah(computedRutinPaid)}`,
+      ],
+      [
+        'B2. Payroll Non-Rutin — Private & Event (Lunas)',
+        `Private: ${formatRupiah(computedPrivatePaid)} · Event: ${formatRupiah(computedEventPaid)}`,
+        `- ${formatRupiah(computedNonRutinPaid)}`,
       ],
       [
         'C. Kewajiban Payroll Belum Dibayar',
-        'Estimasi honorarium pelatih periode berjalan yang belum dicairkan',
+        'Estimasi honorarium rutin & non-rutin yang belum dicairkan',
         formatRupiah(totalPayrollPending),
       ],
       [
-        'SALDO KAS BERSIH (A - B)',
+        'SALDO KAS BERSIH (A - B1 - B2)',
         netCashBalance >= 0 ? 'Surplus Arus Kas Realisasi' : 'Defisit Arus Kas Realisasi',
         `${netCashBalance >= 0 ? '+' : ''}${formatRupiah(netCashBalance)}`,
       ],
       [
-        'ESTIMASI SALDO SETELAH SEMUA PAYROLL (A - B - C)',
-        `Total kewajiban payroll: ${formatRupiah(totalPayrollAll)}`,
+        'ESTIMASI SALDO SETELAH SEMUA PAYROLL',
+        `Total seluruh payroll (Rutin + Non-Rutin): ${formatRupiah(totalPayrollAll)}`,
         `${netAccruedBalance >= 0 ? '+' : ''}${formatRupiah(netAccruedBalance)}`,
       ],
     ],
@@ -1987,10 +2124,14 @@ export async function downloadFinancialReportMonthlyPdf(
       if (data.section === 'body' && data.row.index === 0 && data.column.index === 2) {
         data.cell.styles.textColor = [4, 120, 87];
       }
-      if (data.section === 'body' && data.row.index === 1 && data.column.index === 2) {
+      if (
+        data.section === 'body' &&
+        (data.row.index === 1 || data.row.index === 2) &&
+        data.column.index === 2
+      ) {
         data.cell.styles.textColor = RED;
       }
-      if (data.section === 'body' && data.row.index === 3) {
+      if (data.section === 'body' && data.row.index === 4) {
         data.cell.styles.fillColor = netCashBalance >= 0 ? [236, 253, 245] : [254, 242, 242];
         if (data.column.index === 2) {
           data.cell.styles.textColor = netCashBalance >= 0 ? [4, 120, 87] : RED;
@@ -2069,28 +2210,49 @@ export async function downloadFinancialReportMonthlyPdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(255, 255, 255);
-  doc.text(`B. RINCIAN PENGELUARAN PAYROLL PELATIH (${payrollRows.length} PELATIH)`, marginX + 3.5, y + 4.8);
+  doc.text(
+    `B. RINCIAN PENGELUARAN PAYROLL PELATIH — RUTIN & NON-RUTIN (${payrollRows.length} ITEM)`,
+    marginX + 3.5,
+    y + 4.8
+  );
   y += 9;
 
   autoTable(doc, {
     startY: y,
     margin: { left: marginX, right: marginX, bottom: 18 },
-    head: [['NO', 'NAMA PELATIH', 'HADIR', 'FEE/COMING', 'TOTAL GAJI', 'STATUS', 'CATATAN / TGL BAYAR']],
+    head: [['NO', 'PELATIH & KATEGORI', 'SESI', 'FEE / SESI', 'TOTAL GAJI', 'STATUS', 'KEGIATAN / CATATAN']],
     body:
       payrollRows.length > 0
-        ? payrollRows.map((r, i) => [
-            String(i + 1),
-            `Coach ${r.coachName}\n${r.barcodeCode}`,
-            `${r.jumlahHadir} Sesi`,
-            formatRupiah(r.feePerComing),
-            formatRupiah(r.totalGaji),
-            r.status === 'Lunas' ? 'LUNAS' : 'BELUM',
-            r.catatan || (r.tanggalBayar ? formatIndonesianDate(r.tanggalBayar) : '-'),
-          ])
+        ? payrollRows.map((r, i) => {
+            const catLabel =
+              r.kategori === 'private'
+                ? 'Non-Rutin (Private)'
+                : r.kategori === 'event'
+                  ? 'Non-Rutin (Event)'
+                  : 'Latihan Rutin';
+            const detailParts: string[] = [];
+            if (r.judulKegiatan) detailParts.push(r.judulKegiatan);
+            if (r.tanggalKegiatan) detailParts.push(formatIndonesianDate(r.tanggalKegiatan));
+            if (r.catatan) detailParts.push(r.catatan);
+            else if (r.tanggalBayar) detailParts.push(`Bayar: ${formatIndonesianDate(r.tanggalBayar)}`);
+            return [
+              String(i + 1),
+              `Coach ${r.coachName}\n[${catLabel}] · ${r.barcodeCode}`,
+              `${r.jumlahHadir} Sesi`,
+              formatRupiah(r.feePerComing),
+              formatRupiah(r.totalGaji),
+              r.status === 'Lunas' ? 'LUNAS' : 'BELUM',
+              detailParts.length > 0 ? detailParts.join(' · ') : '-',
+            ];
+          })
         : [['-', `Belum ada payroll pelatih untuk ${monthLabel} ${selectedYear}`, '-', '-', 'Rp 0', '-', '-']],
     foot: [
       [
-        { content: `TOTAL PAYROLL (${payrollRows.length} PELATIH · LUNAS: ${formatRupiah(totalPayrollPaid)})`, colSpan: 4, styles: { halign: 'left' } },
+        {
+          content: `TOTAL PAYROLL (${payrollRows.length} ITEM · LUNAS: ${formatRupiah(totalPayrollPaid)})`,
+          colSpan: 4,
+          styles: { halign: 'left' },
+        },
         { content: formatRupiah(totalPayrollAll), styles: { halign: 'right', textColor: PINK_ACCENT } },
         { content: `Pending: ${formatRupiah(totalPayrollPending)}`, colSpan: 2, styles: { halign: 'right', fontSize: 7 } },
       ],

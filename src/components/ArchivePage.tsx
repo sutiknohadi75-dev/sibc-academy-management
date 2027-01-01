@@ -51,6 +51,7 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [yearFilter, setYearFilter] = useState<string>('ALL');
   const [kuFilter, setKuFilter] = useState<string>('ALL');
+  const [kelasFilter, setKelasFilter] = useState<string>('ALL');
   const [previewDoc, setPreviewDoc] = useState<StudentDocument | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
 
@@ -88,6 +89,14 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
     () => students.filter((s) => s.status_aktif === 'Aktif'),
     [students]
   );
+
+  const availableClasses = useMemo(() => {
+    const set = new Set<string>();
+    activeStudents.forEach((s) => {
+      if (s.kelas?.trim()) set.add(s.kelas.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [activeStudents]);
 
   // Checklist summary across active students
   const summary = useMemo(() => {
@@ -135,7 +144,11 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
           d.judul_dokumen.toLowerCase().includes(q) ||
           d.nomor_id.toLowerCase().includes(q) ||
           d.jenis_dokumen.toLowerCase().includes(q) ||
-          (stu && stu.nama.toLowerCase().includes(q))
+          (stu &&
+            (stu.nama.toLowerCase().includes(q) ||
+              (stu.kelas || '').toLowerCase().includes(q) ||
+              (stu.nama_jersey || '').toLowerCase().includes(q) ||
+              stu.nomor_punggung.toLowerCase().includes(q)))
         )
       ) {
         return false;
@@ -143,23 +156,31 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
       if (typeFilter !== 'ALL' && d.jenis_dokumen !== typeFilter) return false;
       if (yearFilter !== 'ALL' && d.tahun_ajaran !== yearFilter) return false;
       if (kuFilter !== 'ALL' && stu?.kelompok !== kuFilter) return false;
+      if (kelasFilter !== 'ALL' && (stu?.kelas || '') !== kelasFilter) return false;
       return true;
     });
-  }, [documents, search, typeFilter, yearFilter, kuFilter, studentMap]);
+  }, [documents, search, typeFilter, yearFilter, kuFilter, kelasFilter, studentMap]);
 
   const filteredChecklistStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activeStudents.filter((s) => {
       if (
         q &&
-        !(s.nama.toLowerCase().includes(q) || s.nomor_id.toLowerCase().includes(q))
+        !(
+          s.nama.toLowerCase().includes(q) ||
+          s.nomor_id.toLowerCase().includes(q) ||
+          (s.kelas || '').toLowerCase().includes(q) ||
+          (s.nama_jersey || '').toLowerCase().includes(q) ||
+          s.nomor_punggung.toLowerCase().includes(q)
+        )
       ) {
         return false;
       }
       if (kuFilter !== 'ALL' && s.kelompok !== kuFilter) return false;
+      if (kelasFilter !== 'ALL' && (s.kelas || '') !== kelasFilter) return false;
       return true;
     });
-  }, [activeStudents, search, kuFilter]);
+  }, [activeStudents, search, kuFilter, kelasFilter]);
 
   const openUploadFor = (studentId?: string, docType?: DocumentType) => {
     setUpStudentId(studentId || activeStudents[0]?.nomor_id || '');
@@ -300,14 +321,14 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari siswa, ID, atau judul..."
+              placeholder="Cari siswa, No Induk, kelas, judul..."
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#C8232C]"
             />
           </div>
@@ -334,6 +355,19 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
             {ACADEMIC_YEARS.map((y) => (
               <option key={y} value={y}>
                 {y}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={kelasFilter}
+            onChange={(e) => setKelasFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-[#C8232C]"
+          >
+            <option value="ALL">Semua Kelas</option>
+            {availableClasses.map((kls) => (
+              <option key={kls} value={kls}>
+                {kls}
               </option>
             ))}
           </select>
